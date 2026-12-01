@@ -27,6 +27,11 @@ style:
     active: false
   WildcardImport:
     active: false
+  StringShouldBeRawString:
+    active: true
+    # Count only \" and \\. Spelled out in a raw string, \n and \t become literal line breaks and tabs, and the
+    # tests' CRLF HTTP requests cannot be raw strings at all.
+    ignoredCharacters: ['\n', '\t']
   MaxLineLength:
     active: false
   ReturnCount:

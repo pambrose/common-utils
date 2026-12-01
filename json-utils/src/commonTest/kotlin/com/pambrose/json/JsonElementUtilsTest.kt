@@ -726,9 +726,15 @@ class JsonElementUtilsTest : StringSpec() {
     "reformatJson re-encodes a JSON string, honoring prettyPrint" {
       val compact = """{"name":"compact","value":123}"""
       compact.reformatJson(prettyPrint = false) shouldBe compact
-      compact.reformatJson() shouldBe "{\n  \"name\": \"compact\",\n  \"value\": 123\n}"
+      compact.reformatJson() shouldBe
+        """
+        {
+          "name": "compact",
+          "value": 123
+        }
+        """.trimIndent()
       // Any argument selects the generic toJsonString, which serializes the String as a JSON string literal.
-      compact.toJsonString(prettyPrint = false) shouldBe "\"{\\\"name\\\":\\\"compact\\\",\\\"value\\\":123}\""
+      compact.toJsonString(prettyPrint = false) shouldBe """"{\"name\":\"compact\",\"value\":123}""""
     }
 
     "the deprecated String.toJsonString still reformats" {

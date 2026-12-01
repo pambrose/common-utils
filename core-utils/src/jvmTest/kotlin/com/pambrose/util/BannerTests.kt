@@ -75,7 +75,7 @@ class BannerTests : StringSpec() {
     }
 
     "banner throws when an explicit classloader cannot find the file" {
-      URLClassLoader(arrayOf(), null).use { empty ->
+      URLClassLoader(emptyArray(), null).use { empty ->
         shouldThrow<IllegalArgumentException> { getBanner("test-banner.txt", empty) }
       }
     }

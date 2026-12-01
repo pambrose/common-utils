@@ -156,7 +156,16 @@ The full report lists `org.junit.platform:junit-platform-launcher` as "contribut
 test classpath, which Kotest's runner sets (1.13.4 with Kotest 6.2.7). It follows Kotest, so don't pin it
 separately; its 1.14.x/6.x candidates become relevant once Kotest moves.
 
-Detekt is applied directly in the root `build.gradle.kts` via `configureDetekt()`. The aggregate `detekt` task depends on every per-source-set detekt task by type (`detektMain`/`detektTest` on JVM modules; `detektJvmMain`, `detektMetadataCommonMain`, etc. on KMP modules), so analysis runs with full type resolution. Optional shared config lives at `config/detekt/detekt.yml` (auto-detected if present).
+Detekt is applied directly in the root `build.gradle.kts` via `configureDetekt()`. Since 2.0.0-alpha.7 the plugin
+makes two kinds of analysis task: type-resolving ones for each JVM compilation (`detektMain`/`detektTest` on JVM
+modules, `detektMainJvm`/`detektTestJvm` on KMP modules, which take in `commonMain`/`commonTest` too) and a
+`detekt<SourceSet>SourceSet` task per source set, without type resolution. The aggregate `detekt` task, which `check`
+runs, depends on the type-resolving tasks and on the source-set tasks of the source sets they leave out (a KMP module's
+js, wasmJs and native ones, found by `jvmCompiledSourceSetNames()`), so each file is analyzed once, with type
+resolution wherever a JVM compilation builds it. The aggregate's own source is emptied, since by default it analyzes
+`src/main/kotlin` and `src/test/kotlin` again; it reports `NO-SOURCE`. Optional shared config lives at
+`config/detekt/detekt.yml` (auto-detected if present). It counts only `\"` and `\\` toward `StringShouldBeRawString`
+(`ignoredCharacters`), since a raw string can't hold the tests' CRLF HTTP requests.
 There is no baseline, since the code has no findings to suppress: fix a new finding or `@Suppress` it. A shared
 baseline file cannot work in this build, because every module's `detektBaseline*` tasks would write the same
 path, so there is no `make detekt-baseline` either.

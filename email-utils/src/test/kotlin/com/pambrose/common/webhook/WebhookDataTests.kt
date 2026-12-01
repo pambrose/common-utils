@@ -212,7 +212,7 @@ class WebhookDataTests : StringSpec() {
         userAgent = "Safari/17.0",
       )
       val json = Json.encodeToString(click)
-      json shouldContain "\"linkTags\":\"campaign-42\""
+      json shouldContain """"linkTags":"campaign-42""""
       val decoded = Json.decodeFromString<Click>(json)
       decoded shouldBe click
       decoded.linkTags shouldBe "campaign-42"

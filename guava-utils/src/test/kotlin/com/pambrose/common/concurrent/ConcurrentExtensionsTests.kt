@@ -196,7 +196,7 @@ class ConcurrentExtensionsTests : StringSpec() {
 
     "thread with latch applies its options and waits for start when start is false" {
       val latch = CountDownLatch(1)
-      val loader = URLClassLoader(arrayOf(), null)
+      val loader = URLClassLoader(emptyArray(), null)
 
       val t =
         thread(

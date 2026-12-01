@@ -229,8 +229,8 @@ class HerokuHttpsRedirect(
           val pathAndQuery = redirectPathAndQuery(call.request.uri)
           if (host == null || pathAndQuery == null) {
             logger.debug {
-              "Not redirecting a request with host \"${call.request.origin.serverHost}\" and target " +
-                "\"${call.request.uri}\": responding 400"
+              """Not redirecting a request with host "${call.request.origin.serverHost}" and target """ +
+                """"${call.request.uri}": responding 400"""
             }
             call.respond(HttpStatusCode.BadRequest)
           } else {
