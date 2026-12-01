@@ -126,6 +126,8 @@ class ServerExtensionsTests : StringSpec() {
     jvmShutdownHookTests()
   }
 
+  // Future.get(timeout, unit) is not an element access, so response[5, TimeUnit.SECONDS] would only mislead.
+  @Suppress("ExplicitCollectionElementAccessMethod")
   private fun inFlightCallTests() {
     "shutdownGracefully lets an in-flight call finish before the server terminates" {
       HoldingServer().use { holding ->

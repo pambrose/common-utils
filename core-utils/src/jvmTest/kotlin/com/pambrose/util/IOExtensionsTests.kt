@@ -339,7 +339,8 @@ class IOExtensionsTests : StringSpec() {
     // A stream names an array class by its descriptor, such as [Ljava.lang.ProcessBuilder;, which a plain name match
     // against the blocklist misses.
     "secure deserialization blocks arrays of blocklisted classes even when allow-listed" {
-      val arrays: List<Any> = [arrayOf<ProcessBuilder>(), arrayOf<Array<ProcessBuilder>>(), arrayOf<ObjectName>()]
+      val arrays: List<Any> =
+        [emptyArray<ProcessBuilder>(), emptyArray<Array<ProcessBuilder>>(), emptyArray<ObjectName>()]
       for (array in arrays) {
         val bytes = (array as Serializable).toByteArraySecure()
         shouldThrow<SecurityException> {

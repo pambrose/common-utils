@@ -27,7 +27,7 @@ import io.kotest.matchers.shouldBe
 class ListUtilsTests : StringSpec() {
   init {
     "strings are quoted" {
-      ListUtils.asString(["a", "b", "c"]) shouldBe "[\"a\", \"b\", \"c\"]"
+      ListUtils.asString(["a", "b", "c"]) shouldBe """["a", "b", "c"]"""
     }
 
     "an empty list is an empty pair of brackets" {

@@ -74,9 +74,9 @@ class ArrayUtilsTests : StringSpec() {
     }
 
     "string array test" {
-      ArrayUtils.asString(arrayOf()) shouldBe "[]"
-      ArrayUtils.asString(arrayOf("hello")) shouldBe "[\"hello\"]"
-      ArrayUtils.asString(arrayOf("a", "b", "c")) shouldBe "[\"a\", \"b\", \"c\"]"
+      ArrayUtils.asString(emptyArray()) shouldBe "[]"
+      ArrayUtils.asString(arrayOf("hello")) shouldBe """["hello"]"""
+      ArrayUtils.asString(arrayOf("a", "b", "c")) shouldBe """["a", "b", "c"]"""
     }
   }
 }

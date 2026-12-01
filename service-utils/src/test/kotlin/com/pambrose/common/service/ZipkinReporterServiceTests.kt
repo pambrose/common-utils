@@ -64,7 +64,7 @@ class ZipkinReporterServiceTests : StringSpec() {
 
     "newTracing defaults to the reporter's service name" {
       reportOneSpanAndStop(serviceName = "reporter-name").joinToString() shouldContain
-        "\"serviceName\":\"reporter-name\""
+        """"serviceName":"reporter-name""""
     }
 
     "newTracing still accepts an explicit service name" {
@@ -72,7 +72,7 @@ class ZipkinReporterServiceTests : StringSpec() {
         serviceName = "reporter-name",
         tracingServiceName = "explicit-name",
       ).joinToString() shouldContain
-        "\"serviceName\":\"explicit-name\""
+        """"serviceName":"explicit-name""""
     }
 
     "a span finished just before a graceful stop is sent rather than dropped" {

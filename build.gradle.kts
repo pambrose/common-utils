@@ -32,6 +32,7 @@ import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsRootPlugin
 import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnPlugin
 import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnRootEnvSpec
 import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnRootExtension
+import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 import org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenEnvSpec
 import org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenPlugin
 import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsEnvSpec
@@ -502,12 +503,25 @@ fun Project.configureDetekt() {
             markdown.required.set(false)
         }
     }
-    // Wire the aggregate task to every per-source-set task by type so analysis runs
-    // with full type resolution on both kotlin/jvm modules (detektMain/detektTest) and
-    // KMP modules (detektJvmMain, detektMetadataCommonMain, ...).
-    tasks.named("detekt") {
-        dependsOn(tasks.withType<Detekt>().matching { it.name != "detekt" })
+    // The aggregate runs the type-resolving tasks (detektMain/detektTest, or detektMainJvm/detektTestJvm on a KMP
+    // module) and the detekt<SourceSet>SourceSet tasks of the source sets they leave out (a KMP module's js, wasmJs
+    // and native ones), so each file is analyzed once, with type resolution wherever a JVM compilation builds it.
+    // Its own default sources (src/main/kotlin, src/test/kotlin) are the JVM tasks' too, so it analyzes nothing.
+    tasks.named<Detekt>("detekt") {
+        setSource(emptyList<Any>())
+        val repeated by lazy {
+            jvmCompiledSourceSetNames().map { "detekt${it.replaceFirstChar(Char::uppercaseChar)}SourceSet" }.toSet()
+        }
+        dependsOn(tasks.withType<Detekt>().matching { it.name != "detekt" && it.name !in repeated })
     }
+}
+
+// The Kotlin source sets the module's JVM compilations build, which the type-resolving detekt tasks analyze.
+fun Project.jvmCompiledSourceSetNames(): Set<String> {
+    val jvmTargets =
+        extensions.findByType<KotlinMultiplatformExtension>()?.targets?.withType<KotlinJvmTarget>()?.toList()
+            ?: listOfNotNull(extensions.findByType<KotlinJvmProjectExtension>()?.target)
+    return jvmTargets.flatMap { it.compilations }.flatMap { it.allKotlinSourceSets }.map { it.name }.toSet()
 }
 
 fun Project.configureDokka() {

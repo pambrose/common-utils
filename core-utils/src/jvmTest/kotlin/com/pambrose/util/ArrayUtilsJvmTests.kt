@@ -51,7 +51,7 @@ class ArrayUtilsJvmTests : StringSpec() {
       lines[5] shouldBe "[7, 8]"
       lines[6] shouldBe "[1.5, 2.5]"
       lines[7] shouldBe "[1.5, 2.5]"
-      lines[8] shouldBe "[\"x\", \"y\"]"
+      lines[8] shouldBe """["x", "y"]"""
     }
   }
 }
