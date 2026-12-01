@@ -2,6 +2,17 @@
 
 All notable changes to Common Utils are documented in this file.
 
+## [Unreleased]
+
+### Build & tooling
+
+- Raise the `yarnResolutions` pins for `glob` to 14.0.6 (from 14.0.2) and `minimatch` to 11.0.9 (from 11.0.1),
+  closing four Dependabot alerts on the JS and wasm toolchain lockfiles: GHSA-qxr8-q827-836c (medium), where glob's
+  `ignore` patterns skipped the `braceExpandMax` limit its main pattern gets, and GHSA-cf2h-pxjq-68xw (high),
+  quadratic compile time for long wildcard patterns, a regression in minimatch 11.0.0. Both stay on the majors already
+  pinned, so mocha's calls are unaffected. 11.0.9 is the newest minimatch release past the 7-day cooldown Dependabot
+  uses here. Build-only, with no effect on consumers.
+
 ## [5.4.0] - 2026-11-28
 
 ### Security
