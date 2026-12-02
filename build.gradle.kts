@@ -297,6 +297,7 @@ subprojects {
     if (name in mutationModuleNames)
         configurePitest()
 
+    configureTestJdk()
     configureDetekt()
     configureDokka()
 
@@ -429,6 +430,22 @@ fun Project.configureKotlinMultiplatform() {
     }
 
     configureKmpTests()
+}
+
+// `-PtestJdk=<version>` runs the JVM tests (the JVM modules' `test`, the KMP modules' `jvmTest`) on that JDK rather
+// than on the 17 toolchain, which still compiles everything, so the tests exercise 17 bytecode on a newer runtime. The
+// Weekly workflow runs them on 21 and 25. Without the property nothing changes. java-base registers the toolchain
+// service; a KMP module applies it only once its own plugins block has run, after this.
+fun Project.configureTestJdk() {
+    val testJdk = providers.gradleProperty("testJdk").orNull ?: return
+    pluginManager.withPlugin("java-base") {
+        val launcher = extensions.getByType<JavaToolchainService>().launcherFor {
+            languageVersion.set(JavaLanguageVersion.of(testJdk))
+        }
+        tasks.withType<Test>().configureEach {
+            javaLauncher.set(launcher)
+        }
+    }
 }
 
 // A KMP module's test tasks, kept out of configureKotlinMultiplatform() to hold it under detekt's LongMethod limit.

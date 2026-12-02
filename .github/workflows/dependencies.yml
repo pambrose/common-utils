@@ -1,0 +1,74 @@
+name: Dependencies
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+# Write access belongs to the submit job alone; the job that runs the build only reads.
+permissions:
+  contents: read
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# GitHub's own dependency graph reads only the version catalog and the build scripts, so it lists the declared
+# dependencies and none of what they pull in (Netty, Jackson, protobuf...), and Dependabot cannot alert on those.
+# These jobs give it the resolved graph of every configuration in every project, build plugins and test dependencies
+# included, and check each pull request against it.
+jobs:
+  # Runs the pull request's build scripts, so it gets the read-only token and only saves the graph as an artifact.
+  dependency-graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Generate the dependency graph
+        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          dependency-graph: generate-and-upload
+
+  # Submits the saved graph with a write token and runs nothing from the checkout. A pull request from a fork can
+  # never get a write token, so for one this is skipped and the review below falls back to the declared dependencies.
+  submit:
+    needs: dependency-graph
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the dependency submission API requires it
+
+    steps:
+      - name: Submit the dependency graph
+        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          dependency-graph: download-and-submit
+
+  # Fails a pull request that adds a dependency with a known vulnerability. The Gradle graph gives no dependency a
+  # scope, which the action counts as runtime; `unknown` is listed too, so the check cannot quietly pass if GitHub
+  # starts reporting them as that.
+  review:
+    needs: submit
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-scopes: runtime, unknown
+          # The submitted graph can take a moment to show up in the comparison.
+          retry-on-snapshot-warnings: true
+          retry-on-snapshot-warnings-timeout: 300

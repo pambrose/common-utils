@@ -55,6 +55,21 @@ All notable changes to Common Utils are documented in this file.
   automatic pongs until the process ran out of memory. ws is the npm dependency Ktor's JS client declares (8.20.1),
   carried by ktor-client-utils' JS and wasmJs test packages. 8.23.0 is the first fixed release; 8.23.1 is still inside
   the 7-day cooldown. Build-only: consumers get the ws version their own Ktor declares.
+- A new Dependencies workflow submits the resolved Gradle dependency graph to GitHub, so Dependabot alerts now cover
+  transitive dependencies (GitHub's own graph read only the catalog's 87 declared ones, against about 1,000 resolved),
+  and runs `dependency-review-action` on pull requests, which fails one that adds a dependency with a known
+  vulnerability. The build runs with a read-only token; a separate job, which runs no repository code, submits the
+  graph with `contents: write`.
+- The Test workflow smoke-tests the artifacts it publishes locally: a separate consumer build (`smoke-test/`,
+  `make smoke-test`) resolves them through the BOM and the Gradle module metadata, compiles against them for jvm, js,
+  wasmJs and linuxX64, and loads a class from every JVM module. The publish step adds the js, wasmJs and linuxX64
+  publications for it. It never falls back to Maven Central for this repository's artifacts.
+- Failed CI jobs upload their build reports and JUnit XML as an artifact, kept 14 days.
+- A new Weekly workflow runs the JVM tests on JDK 21 and 25 (`-PtestJdk`, through the new `configureTestJdk()`) and
+  PIT mutation testing, uploading its reports. The Test workflow also runs weekly, to catch runner image changes.
+- A new actionlint workflow (`make actionlint`) checks the workflows for correctness, with shellcheck over their
+  `run:` scripts, alongside zizmor's security audit. It is in `RELEASE_REQUIRED_JOBS`.
+- `make ci` runs actionlint and the smoke test too.
 
 ### Documentation
 
