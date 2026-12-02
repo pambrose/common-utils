@@ -29,9 +29,14 @@ Run `make help` for a self-documenting list of every target.
 
 - `make tests` - Run `./gradlew --rerun-tasks check` (lint + tests)
 - `make ci` - Run the CI jobs this host can run, one after another, with the commands a pull request's run uses:
-  `make zizmor`, `build`, the local publish (into `build/ci-m2`, not `~/.m2`), `koverXmlReport`, the macOS and iOS
-  simulator tests on macOS, and `:dokkaGenerate`. The native-windows job and the Codecov upload do not run locally.
-  Up-to-date and cached task results are reused, so use `make tests` to rerun every check
+  `make zizmor`, `make actionlint`, `build`, `make smoke-test`, `koverXmlReport`, the macOS and iOS simulator tests
+  on macOS, and `:dokkaGenerate`. The native-windows job, the Codecov upload and the Dependencies and Weekly
+  workflows do not run locally. Up-to-date and cached task results are reused, so use `make tests` to rerun every
+  check
+- `make smoke-test` - Publish locally (into `build/ci-m2`, not `~/.m2`) and run the `smoke-test/` consumer build
+  against it; see "Published-artifact smoke test" below
+- `./gradlew test jvmTest -PtestJdk=25` - Run every JVM test on another JDK (here 25) than the 17 toolchain that
+  compiles them, as the Weekly workflow does for 21 and 25
 - `./gradlew test` - Run all JVM-module tests
 - `./gradlew :MODULE_NAME:test` - Run tests for a JVM module (e.g., `./gradlew :redis-utils:test`)
 - `./gradlew :MODULE_NAME:test --tests "ClassName"` - Run a specific test class in a JVM module
@@ -46,11 +51,14 @@ Run `make help` for a self-documenting list of every target.
   tasks per source set (`formatKotlinCommonMain`, `formatKotlinJvmTest`, …), so
   `formatKotlinMain formatKotlinTest` silently skips core-utils, json-utils and ktor-client-utils.
 - `make mutation` - PIT mutation testing (`./gradlew pitest`) for the modules in the root script's
-  `mutationModuleNames` (currently exposed-utils and guava-utils). On demand only, not part of `check`; guava-utils
-  alone takes a couple of minutes. Reports: `<module>/build/reports/pitest/index.html`.
+  `mutationModuleNames` (currently exposed-utils and guava-utils). Not part of `check`; the Weekly workflow runs it,
+  and guava-utils alone takes a couple of minutes. Reports: `<module>/build/reports/pitest/index.html`.
 - `make zizmor` - Audit `.github/` (workflows and `dependabot.yml`) with [zizmor](https://docs.zizmor.sh/), the
   same check the `zizmor` workflow runs in CI. It takes `GH_TOKEN`, or else gh's token, for the online audits, and
   runs only the offline ones without either.
+- `make actionlint` - Check the workflows with [actionlint](https://github.com/rhysd/actionlint) (and shellcheck
+  over their `run:` scripts, when it is installed), the target the `actionlint` workflow runs. It needs Go: it runs
+  the Makefile's `ACTIONLINT_VERSION` with `go run`, which Dependabot doesn't track, so bump it by hand.
 
 ### API compatibility
 
@@ -119,6 +127,9 @@ The root `build.gradle.kts` applies a shared set of plugins to every subproject 
   lags. `targetTests` is widened to `com.pambrose.*` because some specs live outside `com.pambrose.common`. The
   catalog's `pitest-command-line` library is there only so Dependabot tracks that version: the plugin adds the
   dependency itself
+- `configureTestJdk()` - with `-PtestJdk=<version>`, sets every `Test` task's `javaLauncher` to that JDK's
+  toolchain, so the JVM tests run 17 bytecode on a newer runtime; without the property it does nothing. It waits for
+  `java-base`, which a KMP module applies only after the root's `subprojects` block has run
 
 The `kmpModuleNames` set in the root build script decides which modules build with `kotlin("multiplatform")`; everything else gets `kotlin("jvm")`.
 
@@ -210,7 +221,73 @@ action to a commit SHA with the release in a trailing comment, and every job set
 `zizmor.yml` audits the workflows and `dependabot.yml` on every push and pull request, and any finding at the
 default persona fails the job. Findings show as annotations rather than going to code scanning, so the job needs
 only `contents: read`. The zizmor version comes from the pinned action release, so it moves with Dependabot's bumps
-of that action. Run `make zizmor` before pushing a workflow change.
+of that action. `actionlint.yml` runs `make actionlint` on the same triggers, for correctness rather than security
+(expression types, action inputs, shellcheck over `run:` scripts); the runner image supplies Go and shellcheck. Run
+`make zizmor` and `make actionlint` before pushing a workflow change.
+
+Every job in `test.yml`, and `weekly.yml`'s `newer-jdk`, uploads `**/build/reports/` and `**/build/test-results/`
+as a `reports-<job>` artifact when it fails, kept 14 days, so a failure can be read in the HTML reports.
+
+`dependencies.yml` gives GitHub the resolved dependency graph. GitHub's own graph reads only the catalog and the
+build scripts, so without it Dependabot sees none of the transitive dependencies (Netty, Jackson, protobuf, ...)
+that consumers inherit. It runs on pushes to master and on pull requests, in three jobs:
+- `dependency-graph` runs `gradle/actions/dependency-submission` with `generate-and-upload`: it resolves every
+  configuration of every project, build plugins and test classpaths included, and saves the graph as an artifact.
+  It runs the checkout's build scripts, so it gets only `contents: read`.
+- `submit` downloads that artifact and submits it (`download-and-submit`), the only job with `contents: write`, and
+  runs nothing from the checkout. A pull request from a fork can never get a write token, so it is skipped there.
+  This replaces the action's documented `workflow_run` pair, a trigger zizmor's `dangerous-triggers` audit flags.
+- `review` (pull requests only) runs `dependency-review-action`, which fails the pull request if it adds a
+  dependency with a known vulnerability. The Gradle graph gives no dependency a scope, which the action reads as
+  `runtime`; `fail-on-scopes` lists `unknown` too, so the check cannot quietly pass if GitHub ever reports them as
+  that. For a fork's pull request it falls back to the declared dependencies.
+
+The graph covers every configuration, the build classpath and tools' worker classpaths included, so a vulnerable
+dependency of a build plugin or tool raises an alert like a published one. Where the newest release of the plugin or
+tool still brings one, the root build script raises it to a catalog version, and each raise names the advisory and
+when to drop it:
+- The `buildscript` block constrains the build classpath: FreeMarker (Kover 0.9.11's HTML reporter brings 2.3.32,
+  GHSA-27j2-h3m2-8237, critical) and Jackson's `jackson-core` and `jackson-databind` (Dokka 2.3.0's plugin brings
+  2.22.2). Jackson's module metadata aligns its other modules to those two.
+- `toolConstraints`, applied to the root and every module by `raiseToolDependencies()`, constrains the declarable
+  configuration that a tool's worker-classpath resolver extends: Dokka's `dokkaHtmlGeneratorRuntime` and
+  `dokkaHtmlPublicationPlugin` (Jackson again) and the KMP modules' `swiftExportClasspath` (Kotlin 2.5.0's Swift
+  export worker, which no module runs, brings OpenTelemetry 1.41.0). A new entry needs a key that the tool's plugin
+  creates as a declarable configuration; `:<module>:resolvableConfigurations` shows what a resolver extends.
+
+The submitted graph puts every configuration of the build in one manifest, which GitHub names `settings.gradle.kts`,
+so that is the file an alert or the review names whichever project resolved the package; `./gradlew
+buildEnvironment` and `:<module>:dependencies` show where it comes from (run each project's report on its own: with
+`org.gradle.parallel` the combined report interleaves). The review also names only some of the vulnerable versions
+it finds on a run, and a different set each time, so check a whole graph against GitHub's advisory database
+(`gh api -X GET /advisories -f ecosystem=maven -f affects=<group:artifact@version,...>`, which takes many packages
+per call) rather than fixing what one run shows. On the first pull request after the workflow arrived, master had no
+snapshot, so the review counted every resolved package as added and waited out its 5-minute
+`retry-on-snapshot-warnings-timeout`; once master's pushes submit, a pull request is compared against its base's
+snapshot.
+
+`weekly.yml` runs on Mondays at 06:53 UTC and by hand. `newer-jdk` runs the JVM tests on JDK 21 and 25 through
+`-PtestJdk` (setup-java installs the JDK alongside 17, and setup-gradle makes it visible to Gradle's toolchain
+lookup), and `mutation` runs `./gradlew pitest` and uploads the reports, which no score threshold fails.
+`test.yml` also runs on Mondays (06:41 UTC), so a runner image change that breaks the build shows up between pull
+requests. A scheduled run leaves its checks on master's HEAD, so if one fails, `make release-check` refuses to
+release until a rerun passes. Neither workflow's jobs are in `RELEASE_REQUIRED_JOBS`.
+
+#### Published-artifact smoke test
+
+`smoke-test/` is a separate Gradle build, not included in `settings.gradle.kts`, that consumes the artifacts the
+`test` job publishes to the local Maven repository (`make smoke-test` publishes them to `build/ci-m2` and passes
+the same `-Dmaven.repo.local`). It resolves the KMP modules through their Gradle module metadata and the JVM
+modules, versionless, through the BOM, compiles for jvm, js, wasmJs and linuxX64 (the targets a Linux host
+publishes, which is why the publish step adds the js, wasmJs and linuxX64 publications), and `runJvm` loads one class
+from every JVM module. The ABI dumps check declarations; this checks the POMs and module metadata that ship them.
+- It reads the version from `gradle.properties`, the modules from `settings.gradle.kts` and `kmpModuleNames`, and
+  Kotlin from the catalog, so a new module is resolved without an edit. A new JVM module's class belongs in
+  `smoke-test/src/jvmMain/kotlin/smoke/Main.kt`.
+- `exclusiveContent` lets only the local repository serve `com.pambrose.common-utils`. Until the version is bumped,
+  `gradle.properties` names a release that is on Maven Central, and without the filter a missing local artifact
+  would quietly come from there.
+- Its `settings.gradle.kts` repeats the root's foojay resolver version; bump both together.
 
 CodeScene (project 7520 on codescene.io, whose badge the README shows) reviews every pull request through its
 `CodeScene Access` GitHub App, so no workflow runs it. Its PR integration uses the Bare Minimum profile: the check
@@ -234,7 +311,7 @@ newest of each workflow that still exists. A workflow whose file was removed kee
 push its last ones out; the job learns which workflows exist from the workflows listing. GitHub expires a run's logs after the repository's 90-day retention (the maximum), but it
 never deletes the run record, so the cutoff matches the retention: a deleted run never takes logs that would still
 exist. Caches and artifacts are left alone, because GitHub already evicts caches unused for 7 days and artifacts
-expire with the logs. Run it by hand from the Actions tab with `dry-run` checked to list the runs it would delete.
+expire on their own, each after the retention its upload sets. Run it by hand from the Actions tab with `dry-run` checked to list the runs it would delete.
 Deleting a run also drops its check results from old commits and pull requests.
 
 `netty-tcnative-boringssl-static`'s main jar holds no native code: its POM pulls the per-platform jars in as
@@ -251,8 +328,9 @@ it at `jackson`'s minor) raises them. They are direct dependencies rather than a
 imported in a published POM does not reach a Maven 3 consumer's transitive dependencies, while a direct one wins as
 the nearer. Maven does not align Jackson's modules the way Gradle does from Jackson's module metadata, so email-utils
 lists every Jackson module Resend uses; check that list when Resend changes. Once Resend and Metrics bring a Jackson
-that no advisory affects, the declarations can go. The Jackson that Dokka 2.3.0 brings, to the build classpath and its
-generator runtime, is build-only and not raised here.
+that no advisory affects, the declarations can go. email-utils raises Resend's JSON-java (`org.json:json` 20250517,
+GHSA-ghc9-756g-vrcv) to the catalog's `orgJson` the same way. Build-only tools' Jackson, such as Dokka's, is raised
+separately; see the Dependencies workflow notes.
 
 ### Experimental Kotlin Features
 

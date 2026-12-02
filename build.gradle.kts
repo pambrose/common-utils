@@ -46,6 +46,22 @@ import org.jetbrains.kotlin.konan.target.Family
 import org.jmailen.gradle.kotlinter.KotlinterExtension
 import org.jmailen.gradle.kotlinter.tasks.ConfigurableKtLintTask
 
+// Build-classpath dependencies with advisories, raised until the plugins that bring them do. None reaches a published
+// module, but the Dependencies workflow reports the build classpath, so the alerts, and dependency review, would see
+// them. Kover 0.9.11's HTML reporter brings FreeMarker 2.3.32 (GHSA-27j2-h3m2-8237, critical, fixed in 2.3.35), and
+// Dokka 2.3.0's Gradle plugin Jackson 2.22.2 (jackson-core and jackson-databind advisories, fixed in 2.22.3); Jackson's
+// module metadata aligns its other modules to the raised core and databind. raiseToolDependencies() does the same for
+// the tools' own worker classpaths.
+buildscript {
+    dependencies {
+        constraints {
+            classpath(libs.freemarker)
+            classpath(libs.jackson.core)
+            classpath(libs.jackson.databind)
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.multiplatform) apply false
@@ -76,6 +92,18 @@ val scmHost = "github.com/pambrose/$projectName"
 val projectHomepage = "https://$scmHost"
 val jvmTargetVersion = libs.versions.jvmTarget.get()
 val detektConfigDir = "config/detekt"
+
+// Build-only tool classpaths that bring dependencies with advisories, and the catalog versions raiseToolDependencies()
+// constrains them to (read here because a subproject has no `libs` accessor). Each key is the declarable configuration
+// that the tool's resolver extends. Dokka 2.3.0 runs its generator, and its HTML publication plugins, on Jackson 2.22.2
+// (jackson-core and jackson-databind advisories, fixed in 2.22.3). Kotlin 2.5.0's Swift export worker, which no module
+// runs, brings OpenTelemetry 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx, fixed in 1.67.0); only the KMP modules
+// have it. Drop an entry once the tool's own release brings a fixed version.
+val toolConstraints = mapOf(
+    "dokkaHtmlGeneratorRuntime" to listOf(libs.jackson.core, libs.jackson.databind),
+    "dokkaHtmlPublicationPlugin" to listOf(libs.jackson.core, libs.jackson.databind),
+    "swiftExportClasspath" to listOf(libs.opentelemetry.api),
+)
 
 val stdlibOptIns = listOf(
     "kotlin.contracts.ExperimentalContracts",
@@ -112,6 +140,7 @@ dokka {
     moduleName.set(projectName)
     configureHtml()
 }
+raiseToolDependencies()
 
 // Coverage floors, enforced through `check` (and so through CI's `./gradlew build`). They sit a few points
 // below the current figures (kept in AGENTS.md's Coverage section) so that ordinary drift does not trip them. `make build`
@@ -297,8 +326,10 @@ subprojects {
     if (name in mutationModuleNames)
         configurePitest()
 
+    configureTestJdk()
     configureDetekt()
     configureDokka()
+    raiseToolDependencies()
 
     rootProject.dependencies.add("dokka", rootProject.dependencies.project(path))
     rootProject.dependencies.add("kover", rootProject.dependencies.project(path))
@@ -431,6 +462,22 @@ fun Project.configureKotlinMultiplatform() {
     configureKmpTests()
 }
 
+// `-PtestJdk=<version>` runs the JVM tests (the JVM modules' `test`, the KMP modules' `jvmTest`) on that JDK rather
+// than on the 17 toolchain, which still compiles everything, so the tests exercise 17 bytecode on a newer runtime. The
+// Weekly workflow runs them on 21 and 25. Without the property nothing changes. java-base registers the toolchain
+// service; a KMP module applies it only once its own plugins block has run, after this.
+fun Project.configureTestJdk() {
+    val testJdk = providers.gradleProperty("testJdk").orNull ?: return
+    pluginManager.withPlugin("java-base") {
+        val launcher = extensions.getByType<JavaToolchainService>().launcherFor {
+            languageVersion.set(JavaLanguageVersion.of(testJdk))
+        }
+        tasks.withType<Test>().configureEach {
+            javaLauncher.set(launcher)
+        }
+    }
+}
+
 // A KMP module's test tasks, kept out of configureKotlinMultiplatform() to hold it under detekt's LongMethod limit.
 fun Project.configureKmpTests() {
     // Eight test JVMs at once on a developer's machine and one on GitHub's hosted runners, which run every CI job, so
@@ -536,6 +583,15 @@ fun Project.jvmCompiledSourceSetNames(): Set<String> {
 fun Project.configureDokka() {
     extensions.configure<DokkaExtension> {
         configureHtml()
+    }
+}
+
+// Constrains each toolConstraints configuration this project has, whenever its plugin creates it.
+fun Project.raiseToolDependencies() {
+    val constraintHandler = dependencies.constraints
+    configurations.matching { it.name in toolConstraints }.configureEach {
+        val configurationName = name
+        toolConstraints.getValue(configurationName).forEach { constraintHandler.add(configurationName, it) }
     }
 }
 

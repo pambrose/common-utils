@@ -1,4 +1,5 @@
-.PHONY: default help clean stop build lint detekt zizmor ci refresh tests tree depends versions versions-all kdocs \
+.PHONY: default help clean stop build lint detekt zizmor actionlint smoke-test ci refresh tests tree depends versions \
+	versions-all kdocs \
 	coverage coverage-html coverage-xml coverage-log coverage-verify coverage-open coverage-packages \
 	coverage-modules coverage-clean mutation abi-check abi-update \
 	publish-local publish-local-snapshot publish-snapshot publish-maven-central upgrade-wrapper \
@@ -27,10 +28,19 @@ MAVEN_CENTRAL_URL := https://repo1.maven.org/maven2/com/pambrose/common-utils
 RELEASE_VERSION_FILES := README.md llms.txt
 # The CI jobs that must have passed for the release commit, as workflow-file/job-name, separated by semicolons since
 # job names can hold spaces. make release itself runs make tests, which covers lint, ABI checks, the coverage floors and
-# the tests of this host's targets, so these are what cover the Linux and Windows native tests, the local publish, the
-# KDocs build and the workflow audit. Renaming one of these jobs, or adding a check a release should wait for, means
-# updating this list.
-RELEASE_REQUIRED_JOBS := test.yml/test;test.yml/native-apple;test.yml/native-windows;kdocs.yml/kdocs;zizmor.yml/zizmor
+# the tests of this host's targets, so these are what cover the Linux and Windows native tests, the local publish and
+# its smoke test, the KDocs build and the two workflow checks. Renaming one of these jobs, or adding a check a release
+# should wait for, means updating this list. The Dependencies and Weekly workflows' jobs are not on it: they gate no
+# release by having run, though a failed one, like any failed check on HEAD, still stops release-check.
+RELEASE_REQUIRED_JOBS := test.yml/test;test.yml/native-apple;test.yml/native-windows;kdocs.yml/kdocs;zizmor.yml/zizmor;actionlint.yml/actionlint
+# The actionlint release `make actionlint`, and through it the actionlint workflow, runs. Dependabot doesn't see it, so
+# bump it by hand.
+ACTIONLINT_VERSION := v1.7.12
+# The publications `make ci` and the Test workflow publish locally: the JVM modules' and the BOM's (maven), and the KMP
+# modules' root and jvm ones, plus the js, wasmJs and linuxX64 ones that the smoke test compiles against.
+LOCAL_PUBLICATIONS := publishMavenPublicationToMavenLocal publishJvmPublicationToMavenLocal \
+	publishKotlinMultiplatformPublicationToMavenLocal publishJsPublicationToMavenLocal \
+	publishWasmJsPublicationToMavenLocal publishLinuxX64PublicationToMavenLocal
 
 # The shell command that prints keychain entry $(2) of account $(1).
 keychain = security find-generic-password -a "$(1)" -s "$(2)" -w
@@ -92,19 +102,31 @@ zizmor: ## Audit the GitHub Actions workflows and Dependabot config with zizmor
 	@token="$${GH_TOKEN:-$$(gh auth token 2>/dev/null)}"; \
 	if [ -n "$$token" ]; then GH_TOKEN="$$token" zizmor .; else zizmor .; fi
 
-# Runs the jobs of the CI workflows (test.yml, kdocs.yml and zizmor.yml) that this host can run, one after another,
-# with the commands CI runs for a pull request, and stops at the first failure. zizmor goes first since it takes
-# seconds. The local publish skips the javadoc jars' Dokka HTML, as a pull request's run does, because the KDocs step
-# renders it anyway, and it publishes to build/ci-m2 rather than ~/.m2, so it never shadows released artifacts for
-# other local builds. Not run: the Codecov upload, the native-windows job (mingwX64Test needs a Windows host) and, on
-# macOS, the linuxX64 tests that `build` runs on Linux. On macOS, `build` already runs the Apple tests through check,
-# so the native-apple step finds them up to date. Gradle reuses up-to-date and cached task results; `make tests`
+# actionlint checks that the workflows are correct: expressions and their types, action inputs, runner labels and,
+# through shellcheck when it is installed, every run: script. zizmor audits them for security. `go run` of a fixed
+# version verifies the module against Go's checksum database. The actionlint workflow runs this target.
+actionlint: ## Check the GitHub Actions workflows with actionlint (and shellcheck, if installed)
+	@command -v go >/dev/null 2>&1 || { echo "ERROR: Go is not installed (brew install go)" >&2; exit 1; }
+	go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
+
+# Publishes LOCAL_PUBLICATIONS to build/ci-m2 rather than ~/.m2, so it never shadows released artifacts for other local
+# builds, and skips the javadoc jars' Dokka HTML, as a pull request's run does. Then the smoke-test/ consumer build
+# resolves them from there, compiles against them for jvm, js, wasmJs and linuxX64, and loads a class from every JVM
+# module. It never falls back to Maven Central for this repository's own artifacts.
+smoke-test: ## Publish locally (to build/ci-m2) and build and run the smoke-test consumer against it
+	./gradlew $(LOCAL_PUBLICATIONS) -x dokkaGeneratePublicationHtml -Dmaven.repo.local=$(CURDIR)/build/ci-m2
+	./gradlew -p smoke-test smokeTest -Dmaven.repo.local=$(CURDIR)/build/ci-m2
+
+# Runs the jobs of the CI workflows (test.yml, kdocs.yml, zizmor.yml and actionlint.yml) that this host can run, one
+# after another, with the commands CI runs for a pull request, and stops at the first failure. The two workflow checks
+# go first since they take seconds. The local publish and its smoke test run as `make smoke-test`. Not run: the
+# Codecov upload, the native-windows job (mingwX64Test needs a Windows host), the Dependencies and Weekly workflows,
+# and, on macOS, the linuxX64 tests that `build` runs on Linux. On macOS, `build` already runs the Apple tests through
+# check, so the native-apple step finds them up to date. Gradle reuses up-to-date and cached task results; `make tests`
 # reruns every check task.
-ci: zizmor ## Run the CI jobs this host can run: zizmor, build, local publish, coverage, Apple tests, KDocs
+ci: zizmor actionlint ## Run the CI jobs this host can run: workflow checks, build, publish + smoke test, coverage, KDocs
 	./gradlew build
-	./gradlew publishMavenPublicationToMavenLocal publishJvmPublicationToMavenLocal \
-		publishKotlinMultiplatformPublicationToMavenLocal -x dokkaGeneratePublicationHtml \
-		-Dmaven.repo.local=$(CURDIR)/build/ci-m2
+	@$(MAKE) --no-print-directory smoke-test
 	./gradlew koverXmlReport
 	@if [ "$$(uname -s)" = Darwin ]; then \
 		echo "./gradlew macosArm64Test iosSimulatorArm64Test"; ./gradlew macosArm64Test iosSimulatorArm64Test; \
@@ -112,7 +134,7 @@ ci: zizmor ## Run the CI jobs this host can run: zizmor, build, local publish, c
 		echo "Skipping the native-apple job, which needs a macOS host"; \
 	fi
 	./gradlew :dokkaGenerate
-	@echo "Not run locally: the native-windows job (mingwX64Test) and the Codecov upload"
+	@echo "Not run locally: the native-windows job (mingwX64Test), the Codecov upload, and the Dependencies and Weekly workflows"
 
 coverage: coverage-html coverage-xml ## Generate Kover HTML and XML reports
 

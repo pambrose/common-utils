@@ -1,0 +1,30 @@
+name: actionlint
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: actionlint-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# zizmor audits the workflows for security; this checks that they are correct: expressions and their types, action
+# inputs, runner labels, and every run: script through shellcheck. It runs `make actionlint`, which pins the actionlint
+# version and runs it with `go run`. The runner image provides Go and shellcheck, so no third-party action is involved.
+jobs:
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run actionlint
+        run: make actionlint

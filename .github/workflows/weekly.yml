@@ -1,0 +1,90 @@
+name: Weekly
+
+# Checks too slow, or too far from a change, to run on every pull request. A failed run leaves a failed check on
+# master's HEAD, which `make release-check` refuses, as it would any other. Run it by hand from the Actions tab too.
+on:
+  schedule:
+    - cron: '53 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Everything compiles for, and CI tests on, JDK 17. This runs the same JVM tests on the newer LTS releases that
+  # users are likely to run, through -PtestJdk (see configureTestJdk() in the root build script).
+  newer-jdk:
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: [21, 25]
+    name: newer-jdk (${{ matrix.jdk }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Both JDKs: setup-gradle makes each one visible to Gradle's toolchain lookup, and the last one listed, 17, is the
+      # JDK Gradle itself runs on.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            ${{ matrix.jdk }}
+            17
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # The JVM modules' `test` and the KMP modules' `jvmTest`.
+      - name: Run the JVM tests on JDK ${{ matrix.jdk }}
+        env:
+          TEST_JDK: ${{ matrix.jdk }}
+        run: ./gradlew test jvmTest -PtestJdk="$TEST_JDK"
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-newer-jdk-${{ matrix.jdk }}
+          path: |
+            **/build/reports/
+            **/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # PIT mutation testing (`make mutation`) over the modules in mutationModuleNames. It reports and never fails on a
+  # score, so the job fails only if PIT itself does; read the score in the uploaded report.
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Run PIT mutation testing
+        run: ./gradlew pitest
+
+      - name: Upload the mutation reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pitest-reports
+          path: '**/build/reports/pitest/'
+          if-no-files-found: ignore
+          retention-days: 30
