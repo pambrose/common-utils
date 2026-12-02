@@ -181,11 +181,11 @@ bump all the same.
 
 It does **not** by itself govern the compiler: `pambrose-gradle-plugins` pulls a `kotlin-gradle-plugin` of its own,
 and the buildscript classpath takes the higher of the two, so the project can be compiled by a newer Kotlin than the
-catalog names. Since 2.5.0 the catalog is the higher one (`pambrose-gradle-plugins` 1.1.10 brings 2.4.21). Run `./gradlew buildEnvironment` to see the version
-actually in use rather than assuming the catalog value — and be aware that a convention-plugin bump can
-therefore change the compiler, and the resolved JS toolchain npm versions, without touching the catalog. Keep the
-catalog's `kotlin` in step with that compiler: core-utils exports `kotlin-reflect` as `api`, so a lag would publish a
-POM pairing the compiler's stdlib with an older reflect.
+catalog names. Since 2.5.0 the catalog is the higher one (`pambrose-gradle-plugins` 1.1.10 brings 2.4.21). Run
+`./gradlew buildEnvironment` to see the version actually in use rather than assuming the catalog value — and be aware
+that a convention-plugin bump can therefore change the compiler, and the resolved JS toolchain npm versions, without
+touching the catalog. Keep the catalog's `kotlin` in step with that compiler: core-utils exports `kotlin-reflect` as
+`api`, so a lag would publish a POM pairing the compiler's stdlib with an older reflect.
 
 Dependabot (`.github/dependabot.yml`) opens weekly version-update PRs for the Gradle ecosystem (catalog
 libraries and plugins, plus the Gradle wrapper) and for GitHub Actions. Kotlin updates get their own group, since

@@ -31,7 +31,6 @@ All notable changes to Common Utils are documented in this file.
 - `kotlin-js-store/yarn.lock` follows Kotlin 2.5.0's JS test toolchain: `kotlin-web-helpers` 3.3.0 → 3.5.4, which
   drops `format-util`, and `mocha` 11.7.6 → 11.8.0. mocha 11.8.0 asks for the same `glob` ^10 and `minimatch` ^9
   ranges and calls the same `hasMagic`, `Glob` and `minimatch` APIs, so the 14.x and 11.x pins still serve it.
-
 - Raise the `yarnResolutions` pins for `glob` to 14.0.6 (from 14.0.2) and `minimatch` to 11.0.9 (from 11.0.1),
   closing four Dependabot alerts on the JS and wasm toolchain lockfiles: GHSA-qxr8-q827-836c (medium), where glob's
   `ignore` patterns skipped the `braceExpandMax` limit its main pattern gets, and GHSA-cf2h-pxjq-68xw (high),
