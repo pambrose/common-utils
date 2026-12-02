@@ -25,6 +25,9 @@ All notable changes to Common Utils are documented in this file.
 - Test compilations pass `-Xreturn-value-checker=disable`. Kotlin 2.5.0 runs the unused-return-value checker by
   default, so test code, which the build had left unchecked on purpose (Kotest's assertions return their receiver),
   produced 29 warnings. Production compilations still pass `=check`.
+- guava-utils' tests declare `kotlin-reflect` as `testImplementation`. A spec reads `KCallable.returnType`, and since
+  core-utils, which brings `kotlin-reflect`, is only `runtimeOnly` there, Kotlin 2.5.0 warned that the reflection API
+  was missing from the compile classpath.
 - `kotlin-js-store/yarn.lock` follows Kotlin 2.5.0's JS test toolchain: `kotlin-web-helpers` 3.3.0 → 3.5.4, which
   drops `format-util`, and `mocha` 11.7.6 → 11.8.0. mocha 11.8.0 asks for the same `glob` ^10 and `minimatch` ^9
   ranges and calls the same `hasMagic`, `Glob` and `minimatch` APIs, so the 14.x and 11.x pins still serve it.
