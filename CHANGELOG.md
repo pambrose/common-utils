@@ -4,8 +4,33 @@ All notable changes to Common Utils are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- core-utils, json-utils and ktor-client-utils no longer publish a `watchosArm32` variant: Kotlin 2.5.0 no longer
+  compiles for that target ([native target tiers](https://kotl.in/native-targets-tiers)). The other watchOS targets
+  (`watchosArm64`, `watchosDeviceArm64`, `watchosSimulatorArm64`) are unchanged, and their klib ABI dumps change only
+  in the target list.
+- On wasmJs, core-utils' `isFloat`/`isDouble` (and `isNotFloat`/`isNotDouble`) accept a trailing `f`/`d` and
+  hexadecimal floating-point literals (`0x1p3`), as on the JVM and Native. They call the stdlib's
+  `toFloatOrNull`/`toDoubleOrNull`, whose wasmJs parsing changed in Kotlin 2.5.0. JS still differs: it accepts
+  hexadecimal integers (`0x10`) and neither of those forms.
+
 ### Build & tooling
 
+- script-utils-kotlin's tests keep Kover's agent off the Kotlin compiler's classes (`org.jetbrains.kotlin.*`). The
+  agent instruments every class the test JVM loads and adds a synthetic coverage field to each, and Kotlin 2.5.0's
+  compiler reads every field of `KtNodeTypes` reflectively as a token type, so every script compile failed with
+  `ClassCastException: [Z cannot be cast to IElementType`. Reported coverage is unchanged, since it never included
+  compiler classes.
+- Test compilations pass `-Xreturn-value-checker=disable`. Kotlin 2.5.0 runs the unused-return-value checker by
+  default, so test code, which the build had left unchecked on purpose (Kotest's assertions return their receiver),
+  produced 29 warnings. Production compilations still pass `=check`.
+- guava-utils' tests declare `kotlin-reflect` as `testImplementation`. A spec reads `KCallable.returnType`, and since
+  core-utils, which brings `kotlin-reflect`, is only `runtimeOnly` there, Kotlin 2.5.0 warned that the reflection API
+  was missing from the compile classpath.
+- `kotlin-js-store/yarn.lock` follows Kotlin 2.5.0's JS test toolchain: `kotlin-web-helpers` 3.3.0 → 3.5.4, which
+  drops `format-util`, and `mocha` 11.7.6 → 11.8.0. mocha 11.8.0 asks for the same `glob` ^10 and `minimatch` ^9
+  ranges and calls the same `hasMagic`, `Glob` and `minimatch` APIs, so the 14.x and 11.x pins still serve it.
 - Raise the `yarnResolutions` pins for `glob` to 14.0.6 (from 14.0.2) and `minimatch` to 11.0.9 (from 11.0.1),
   closing four Dependabot alerts on the JS and wasm toolchain lockfiles: GHSA-qxr8-q827-836c (medium), where glob's
   `ignore` patterns skipped the `braceExpandMax` limit its main pattern gets, and GHSA-cf2h-pxjq-68xw (high),
@@ -17,6 +42,17 @@ All notable changes to Common Utils are documented in this file.
   automatic pongs until the process ran out of memory. ws is the npm dependency Ktor's JS client declares (8.20.1),
   carried by ktor-client-utils' JS and wasmJs test packages. 8.23.0 is the first fixed release; 8.23.1 is still inside
   the 7-day cooldown. Build-only: consumers get the ws version their own Ktor declares.
+
+### Documentation
+
+- README and llms.txt state Kotlin 2.5.0. AGENTS.md and the catalog comment say the buildscript classpath takes the
+  higher of the catalog's Kotlin plugin and the one `pambrose-gradle-plugins` brings, rather than that the latter
+  always wins; since 2.5.0 the catalog's is the higher. AGENTS.md also explains script-utils-kotlin's Kover exclusion.
+
+### Dependency changes
+
+- Kotlin 2.4.21 → 2.5.0: the compiler, `kotlin-reflect`, which core-utils exports as `api`, and the
+  `kotlin-scripting-*` artifacts.
 
 ## [5.4.0] - 2026-11-28
 

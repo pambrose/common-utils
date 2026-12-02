@@ -143,10 +143,11 @@ class StringExtensionTests : StringSpec() {
       "4".isNotDouble() shouldBe false
     }
 
-    // Parsing is the platform's own. The JVM and Kotlin/Native also accept a trailing f/d and hexadecimal
-    // floating-point literals, JS accepts hexadecimal integers, and wasmJs accepts neither.
+    // Parsing is the platform's own. The JVM, Kotlin/Native and wasmJs also accept a trailing f/d and hexadecimal
+    // floating-point literals (wasmJs since Kotlin 2.5.0; before that it accepted neither form), and JS instead
+    // accepts hexadecimal integers.
     "isFloat and isDouble follow the platform's number parsing" {
-      val suffixAndHexFloat = testPlatform == TestPlatform.JVM || testPlatform == TestPlatform.NATIVE
+      val suffixAndHexFloat = testPlatform != TestPlatform.JS
       val hexInteger = testPlatform == TestPlatform.JS
       for (isNumber in [String::isFloat, String::isDouble]) {
         isNumber("4f") shouldBe suffixAndHexFloat

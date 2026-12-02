@@ -15,4 +15,7 @@ dependencies {
     testImplementation(libs.mockk)
     // ListAppender, to assert the level BooleanMonitor's log actions use.
     testImplementation(libs.logback.classic)
+    // KCallable.returnType, to assert genericServiceListener's declared return type. core-utils, which brings
+    // kotlin-reflect, is only on the runtime classpath, so the compiler would otherwise warn about the call.
+    testImplementation(libs.kotlin.reflect)
 }

@@ -94,6 +94,9 @@ val experimentalOptIns = stdlibOptIns + libraryOptIns.keys
 
 val returnValueCheckerArg = "-Xreturn-value-checker=check"
 
+// Kotlin 2.5 turns the checker on by default, so test compilations have to switch it off explicitly.
+val returnValueCheckerOffArg = "-Xreturn-value-checker=disable"
+
 // Experimental in Kotlin 2.4: enables `[a, b]` collection-literal syntax. Applied to
 // every compilation (main and test) since the syntax is used in both.
 val collectionLiteralsArg = "-Xcollection-literals"
@@ -333,10 +336,16 @@ fun Project.configureKotlinJvm() {
         // Run the unused-return-value checker over production code only. Kotest's
         // assertion DSL (e.g. shouldBe) returns its receiver, and tests intentionally
         // discard that result, so applying the checker to the test source set would
-        // emit only false-positive warnings.
+        // emit only false-positive warnings. Since Kotlin 2.5 the checker is on by
+        // default, so the test compilation turns it off rather than just omitting it.
         tasks.named<KotlinCompile>("compileKotlin") {
             compilerOptions {
                 freeCompilerArgs.add(returnValueCheckerArg)
+            }
+        }
+        tasks.named<KotlinCompile>("compileTestKotlin") {
+            compilerOptions {
+                freeCompilerArgs.add(returnValueCheckerOffArg)
             }
         }
 
@@ -374,7 +383,6 @@ fun Project.configureKotlinMultiplatform() {
         iosSimulatorArm64()
         tvosArm64()
         tvosSimulatorArm64()
-        watchosArm32()
         watchosArm64()
         watchosSimulatorArm64()
         watchosDeviceArm64()
@@ -389,18 +397,19 @@ fun Project.configureKotlinMultiplatform() {
         }
 
         // Same production-only unused-return-value rule as the JVM modules, applied
-        // to every target's main compilation (tests discard Kotest assertion results).
+        // to every target's main compilation and switched off in its test compilation
+        // (tests discard Kotest assertion results). The metadata compilations of the
+        // shared main source sets keep Kotlin 2.5's default, which is on.
         targets.configureEach {
-            compilations.matching { it.name == "main" }.configureEach {
-                compileTaskProvider.configure {
-                    compilerOptions {
-                        freeCompilerArgs.add(returnValueCheckerArg)
-                    }
-                }
-            }
             compilations.configureEach {
+                val checkerArg = when (name) {
+                    "main" -> returnValueCheckerArg
+                    "test" -> returnValueCheckerOffArg
+                    else -> null
+                }
                 compileTaskProvider.configure {
                     compilerOptions {
+                        checkerArg?.let(freeCompilerArgs::add)
                         freeCompilerArgs.add(collectionLiteralsArg)
                     }
                 }
