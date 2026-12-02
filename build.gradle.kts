@@ -160,7 +160,7 @@ kover {
 // Multiplatform Notes" section of AGENTS.md for the procedure when changing these; the upgrade
 // tasks silently no-op unless the generated package.json files are deleted first.
 val yarnResolutions = mapOf(
-    "ws" to "8.21.0",
+    "ws" to "8.23.0",
     "serialize-javascript" to "7.1.3",
     "diff" to "8.0.3",
     "js-yaml" to "4.3.2",
