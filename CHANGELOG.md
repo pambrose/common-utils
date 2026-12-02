@@ -4,6 +4,19 @@ All notable changes to Common Utils are documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- email-utils and service-utils raise the Jackson their consumers get at runtime to 2.22.4 (`jackson-annotations`
+  2.22), which no advisory affects. email-utils got 2.21.6 from Resend 4.32.0, and service-utils got 2.12.7 from
+  Dropwizard Metrics 4.2.40's `metrics-json`; both are the newest releases. Both versions are affected by high
+  severity `jackson-core` advisories (GHSA-7hhh-6rmp-j9qf, uncontrolled `StringBuilder` growth on invalid tokens,
+  and, for 2.21.6, GHSA-p6pp-m3f8-5c89, a ReDoS in number validation) and `jackson-databind` advisories
+  (GHSA-cxp5-3px4-pw24, GHSA-wv8q-qhhj-9h54), and 2.12.7 by more. The two modules declare the Jackson artifacts
+  directly, published with runtime scope, so the newer version wins for Gradle consumers and for Maven ones, whom a
+  BOM imported in a dependency's POM would not reach. email-utils lists all four Jackson modules Resend uses, so a
+  Maven consumer's `jackson-annotations` and `jackson-datatype-jsr310` stay at databind's minor. No public API
+  changes.
+
 ### Changed
 
 - core-utils, json-utils and ktor-client-utils no longer publish a `watchosArm32` variant: Kotlin 2.5.0 no longer
