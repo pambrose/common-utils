@@ -244,6 +244,16 @@ POM lists, update that list to match. The catalog deliberately runs tcnative ahe
 against the 2.0.81.Final that grpc 1.86.0 still names), so don't move it back to match; a later grpc bump is the
 time to bring the two together again.
 
+No module uses Jackson itself, but email-utils and service-utils declare it: Resend brings 2.21.6 and Dropwizard
+Metrics' `metrics-json` 2.12.7, both with `jackson-core` and `jackson-databind` advisories, and consumers get them at
+runtime. The catalog's `jackson` (and `jacksonAnnotations`, which has carried only the minor version since 2.20; keep
+it at `jackson`'s minor) raises them. They are direct dependencies rather than a `jackson-bom` platform because a BOM
+imported in a published POM does not reach a Maven 3 consumer's transitive dependencies, while a direct one wins as
+the nearer. Maven does not align Jackson's modules the way Gradle does from Jackson's module metadata, so email-utils
+lists every Jackson module Resend uses; check that list when Resend changes. Once Resend and Metrics bring a Jackson
+that no advisory affects, the declarations can go. The Jackson that Dokka 2.3.0 brings, to the build classpath and its
+generator runtime, is build-only and not raised here.
+
 ### Experimental Kotlin Features
 
 These opt-ins are enabled project-wide:

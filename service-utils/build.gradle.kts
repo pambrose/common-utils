@@ -17,6 +17,12 @@ dependencies {
     implementation(project(":prometheus-utils"))
 
     implementation(libs.dropwizard.servlets)
+    // Raise the Jackson that Dropwizard Metrics' metrics-json brings (2.12.7, with jackson-core and jackson-databind
+    // advisories), the way email-utils raises Resend's: declared directly, so the version wins for Maven consumers too.
+    // `implementation` (published with runtime scope) rather than runtimeOnly, since metrics-jakarta-servlets also
+    // puts Jackson on this module's compile classpath.
+    implementation(libs.jackson.core)
+    implementation(libs.jackson.databind)
     implementation(libs.bundles.ktor.server.service)
     implementation(libs.bundles.prometheus.service)
     implementation(libs.zipkin.sender.okhttp)
