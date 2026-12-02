@@ -14,11 +14,12 @@ pitestPlugin = "1.19.0"
 versions = "0.67.0"
 
 # Kotlin & kotlinx
-# Governs the kotlin-scripting-* artifacts, kotlin-reflect and the Kotlin plugin ids. It is not what compiles the
-# project: pambrose-gradle-plugins pulls a kotlin-gradle-plugin of its own, which wins on the buildscript classpath
-# (check `gradlew buildEnvironment`). Keep this in step with that compiler: core-utils exports kotlin-reflect as `api`,
-# so a lag publishes a POM pairing the compiler's stdlib with an older reflect.
-kotlin = "2.4.21"
+# Governs the kotlin-scripting-* artifacts, kotlin-reflect and the Kotlin plugin ids. It is not necessarily what
+# compiles the project: pambrose-gradle-plugins pulls a kotlin-gradle-plugin of its own, and the buildscript classpath
+# takes the higher of the two (check `gradlew buildEnvironment`; 2.5.0 here outranks the 2.4.21 that 1.1.10 brings).
+# Keep this in step with that compiler: core-utils exports kotlin-reflect as `api`, so a lag publishes a POM pairing
+# the compiler's stdlib with an older reflect.
+kotlin = "2.5.0"
 coroutines = "1.11.0"
 datetime = "0.8.0-0.6.x-compat"
 kotlinxHtml = "0.12.0"

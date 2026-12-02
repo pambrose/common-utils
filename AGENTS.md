@@ -176,12 +176,12 @@ The catalog's `kotlin` version governs the `kotlin-scripting-*` artifacts, `kotl
 ids. It was held at 2.4.10 until `KotlinScript` stopped binding each variable as its own engine binding: the JSR-223
 engine turns every binding into a script property typed by the value's runtime class, and 2.4.20 cannot declare one
 for a generic Java class such as `ArrayList`. Variables now live in a single non-generic `ScriptVariables` holder,
-so `:script-utils-kotlin:test` passes on 2.4.20 and later (most recently 2.4.21). Re-run that suite on every Kotlin
+so `:script-utils-kotlin:test` passes on 2.4.20 and later (most recently 2.5.0). Re-run that suite on every Kotlin
 bump all the same.
 
-It does **not** govern the compiler: `pambrose-gradle-plugins`
-pulls a `kotlin-gradle-plugin` of its own, which wins on the buildscript classpath, so the project can be
-compiled by a newer Kotlin than the catalog names. Run `./gradlew buildEnvironment` to see the version
+It does **not** by itself govern the compiler: `pambrose-gradle-plugins` pulls a `kotlin-gradle-plugin` of its own,
+and the buildscript classpath takes the higher of the two, so the project can be compiled by a newer Kotlin than the
+catalog names. Since 2.5.0 the catalog is the higher one (`pambrose-gradle-plugins` 1.1.10 brings 2.4.21). Run `./gradlew buildEnvironment` to see the version
 actually in use rather than assuming the catalog value — and be aware that a convention-plugin bump can
 therefore change the compiler, and the resolved JS toolchain npm versions, without touching the catalog. Keep the
 catalog's `kotlin` in step with that compiler: core-utils exports `kotlin-reflect` as `api`, so a lag would publish a
@@ -269,8 +269,11 @@ upgrade (if the syntax changes or the feature stabilizes and the flag can be dro
 The `-Xreturn-value-checker=check` flag is applied to **production compilations only** — `compileKotlin` on
 the JVM modules, and each target's `main` compilation on the KMP ones — so discarding a non-Unit result is
 reported as a warning. Test sources are excluded deliberately: Kotest's assertion DSL returns its receiver
-and tests discard it, which would yield nothing but false positives. When a result really is meant to be
-ignored, consume it with `val _ = ...` rather than turning the flag off.
+and tests discard it, which would yield nothing but false positives. Since Kotlin 2.5 the checker is on by
+default, so leaving the flag off is not enough: `compileTestKotlin` and each KMP target's `test` compilation pass
+`-Xreturn-value-checker=disable`. The KMP metadata compilations of shared main source sets pass neither and get
+the default, which is on. When a result really is meant to be ignored, consume it with `val _ = ...` rather than
+turning the flag off.
 
 Atomics come from `kotlin.concurrent.atomics` (`AtomicInt`, `AtomicLong`, `AtomicBoolean`,
 `AtomicReference`) everywhere — `src` and `test`, JVM-only modules included. Use the
@@ -370,6 +373,12 @@ types are typealiases to the Java ones, so there is nothing to gain from the Jav
   `FileAnalysisException`, with the `OutOfMemoryError` several `Caused by` levels down. Note also that
   `maxHeapSize` is not part of Gradle's build-cache key, so a cached result can be served straight
   across a heap change; use `--rerun-tasks` when verifying anything heap-related.
+- The same module's build script excludes `org.jetbrains.kotlin.*` from Kover's instrumentation. Kover's agent
+  instruments every class the test JVM loads (its only default excludes are `android.*`, `com.android.*` and
+  `jdk.internal.*`) and adds a synthetic coverage field to each. Since Kotlin 2.5.0 the compiler's `PsiTokenUtils`
+  initializer reads every field of `KtNodeTypes` reflectively as an `IElementType`, so an instrumented compiler fails
+  every snippet with `ClassCastException: [Z cannot be cast to ...IElementType` (inside an
+  `ExceptionInInitializerError`). Keep the exclusion; it costs no reported coverage.
 
 ### Coverage
 
