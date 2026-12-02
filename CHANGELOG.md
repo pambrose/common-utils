@@ -2,7 +2,7 @@
 
 All notable changes to Common Utils are documented in this file.
 
-## [Unreleased]
+## [5.5.0] - 2026-12-02
 
 ### Security
 
@@ -87,6 +87,12 @@ All notable changes to Common Utils are documented in this file.
     `opentelemetry`) in place of the 1.41.0 that Kotlin 2.5.0's `swift-export-embeddable` brings
     (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx).
 - `make ci` runs actionlint and the smoke test too.
+- detekt 2.0.0-alpha.6 → 2.0.0-alpha.7, which turns on `StringShouldBeRawString`, `UseEmptyCounterpart` and
+  `ExplicitCollectionElementAccessMethod` by default; the code follows them, and `config/detekt/detekt.yml` counts
+  only `\"` and `\\` toward `StringShouldBeRawString`. The aggregate `detekt` task now analyzes each file once: it
+  runs the type-resolving tasks and only the source-set tasks of the source sets no JVM compilation builds, where
+  alpha.7's new per-source-set tasks had a JVM module's files analyzed three times.
+- `zizmorcore/zizmor-action` 0.8.1 → 0.9.2 in the zizmor workflow.
 
 ### Documentation
 
@@ -98,6 +104,11 @@ All notable changes to Common Utils are documented in this file.
 
 - Kotlin 2.4.21 → 2.5.0: the compiler, `kotlin-reflect`, which core-utils exports as `api`, and the
   `kotlin-scripting-*` artifacts.
+- Jackson 2.22.4 (`jackson-annotations` 2.22), declared by email-utils and service-utils, and JSON-java 20260814,
+  declared by email-utils, to raise what Resend and Dropwizard Metrics bring; see Security.
+- `jython-standalone` 2.7.4 → 2.7.5, which script-utils-python uses as `implementation`.
+- MockK 1.14.12 → 1.14.13 (tests only).
+- Bump project version to 5.5.0
 
 ## [5.4.0] - 2026-11-28
 

@@ -5,6 +5,58 @@ Release details are sourced from [GitHub Releases](https://github.com/pambrose/c
 
 ---
 
+## v5.5.0 — 2026-12-02
+
+A minor release that moves to Kotlin 2.5.0 and raises vulnerable dependencies that consumers inherited. It is binary
+compatible with 5.4.0. The KMP modules no longer publish a `watchosArm32` variant, since Kotlin 2.5.0 dropped that
+target. email-utils and service-utils now declare the Jackson and JSON-java that consumers get at runtime, at versions
+no advisory affects, where Resend and Dropwizard Metrics, even in their newest releases, brought vulnerable ones. CI
+now submits the full resolved dependency graph, so Dependabot alerts cover transitive dependencies, and it reviews
+each pull request's dependency changes, smoke-tests the published artifacts and runs weekly checks.
+
+### Highlights
+
+- **Security: consumers' Jackson and JSON-java raised**. email-utils got Jackson 2.21.6 and JSON-java 20250517 from
+  Resend 4.32.0, and service-utils got Jackson 2.12.7 from Dropwizard Metrics 4.2.40. Both modules now declare Jackson
+  2.22.4 at runtime, and email-utils JSON-java 20260814, clearing high-severity `jackson-core` and `jackson-databind`
+  advisories (GHSA-7hhh-6rmp-j9qf, GHSA-p6pp-m3f8-5c89, GHSA-cxp5-3px4-pw24, GHSA-wv8q-qhhj-9h54) and
+  GHSA-ghc9-756g-vrcv. They are direct dependencies rather than a BOM, so they win for Maven consumers too. No API
+  change.
+- **Kotlin 2.5.0**: every module is compiled by Kotlin 2.5.0, and core-utils' `kotlin-reflect` (`api`) and the
+  `kotlin-scripting-*` artifacts move with it.
+- **Dependency graph and review**: a new Dependencies workflow submits the resolved Gradle graph (about 1,000
+  packages, where GitHub read only the catalog's 87), so Dependabot alerts now cover transitive dependencies, and
+  `dependency-review-action` fails a pull request that adds a vulnerable dependency. The vulnerable build tools'
+  dependencies it exposed (FreeMarker from Kover, Jackson from Dokka, OpenTelemetry from Kotlin's Swift export) are
+  raised in the build.
+- **More CI**: a consumer build smoke-tests the published artifacts through the BOM and the Gradle module metadata
+  for jvm, js, wasmJs and linuxX64; a weekly workflow runs the JVM tests on JDK 21 and 25 and PIT mutation testing;
+  actionlint checks the workflows; failed jobs upload their reports.
+- **JS toolchain alerts closed**: the `glob`, `minimatch` and `ws` pins in the JS test toolchain move to patched
+  releases. Build only.
+
+### Behavior changes
+
+- **No `watchosArm32` variant**: core-utils, json-utils and ktor-client-utils no longer publish one. The other watchOS
+  targets are unchanged.
+- **wasmJs number parsing**: core-utils' `isFloat`/`isDouble` (and their negations) accept a trailing `f`/`d` and
+  hexadecimal floating-point literals on wasmJs, as on the JVM and Native, because Kotlin 2.5.0's stdlib parses them
+  there. JS still differs.
+
+### Dependency bumps
+
+- Kotlin 2.4.21 → 2.5.0
+- Jackson 2.22.4 (`jackson-annotations` 2.22) in email-utils and service-utils, and JSON-java 20260814 in
+  email-utils, at runtime (new declarations raising Resend's and Dropwizard Metrics')
+- `jython-standalone` 2.7.4 → 2.7.5
+- detekt 2.0.0-alpha.6 → 2.0.0-alpha.7 (build only)
+- `glob` 14.0.2 → 14.0.6, `minimatch` 11.0.1 → 11.0.9 and `ws` 8.21.0 → 8.23.0 in the JS toolchain (build only)
+- MockK 1.14.12 → 1.14.13 (tests only)
+
+**Full Changelog**: https://github.com/pambrose/common-utils/compare/5.4.0...5.5.0
+
+---
+
 ## v5.4.0 — 2026-11-28
 
 A minor release with security fixes, fixes from the November code review, and dependency updates. It is binary
