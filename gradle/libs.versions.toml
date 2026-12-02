@@ -12,6 +12,9 @@ kover = "0.9.11"
 mavenPublish = "0.37.0"
 pitestPlugin = "1.19.0"
 versions = "0.67.0"
+# The root build script constrains the build classpath to it: Kover 0.9.11's HTML reporter brings 2.3.32
+# (GHSA-27j2-h3m2-8237). Drop it once Kover's own is 2.3.35 or later.
+freemarker = "2.3.35"
 
 # Kotlin & kotlinx
 # Governs the kotlin-scripting-* artifacts, kotlin-reflect and the Kotlin plugin ids. It is not necessarily what
@@ -164,6 +167,9 @@ kotest-extensions-pitest = { module = "io.kotest:kotest-extensions-pitest", vers
 pitest-command-line = { module = "org.pitest:pitest-command-line", version.ref = "pitest" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
+
+# Build classpath only (see the root build script's buildscript block)
+freemarker = { module = "org.freemarker:freemarker", version.ref = "freemarker" }
 
 [bundles]
 # Frameworks

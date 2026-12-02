@@ -46,6 +46,17 @@ import org.jetbrains.kotlin.konan.target.Family
 import org.jmailen.gradle.kotlinter.KotlinterExtension
 import org.jmailen.gradle.kotlinter.tasks.ConfigurableKtLintTask
 
+// Kover 0.9.11's HTML reporter brings FreeMarker 2.3.32, which has a critical advisory (GHSA-27j2-h3m2-8237, fixed in
+// 2.3.35). It only renders Kover's own templates, but the Dependencies workflow reports the build classpath, so the
+// alert, and dependency review, would see it. Raise it here until a Kover release does.
+buildscript {
+    dependencies {
+        constraints {
+            classpath(libs.freemarker)
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.multiplatform) apply false

@@ -29,7 +29,7 @@ val kmpModules =
         .find(mainBuildFile("build.gradle.kts"))
         ?.groupValues
         ?.get(1)
-        ?.let { names -> Regex("\"([^\"]+)\"").findAll(names).map { it.groupValues[1] }.toSet() }
+        ?.let { names -> Regex("""["]([^"]+)["]""").findAll(names).map { it.groupValues[1] }.toSet() }
         ?: error("kmpModuleNames not found in the main build script")
 val bomModule = "common-utils-bom"
 val jvmModules =

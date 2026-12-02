@@ -242,6 +242,16 @@ that consumers inherit. It runs on pushes to master and on pull requests, in thr
   `runtime`; `fail-on-scopes` lists `unknown` too, so the check cannot quietly pass if GitHub ever reports them as
   that. For a fork's pull request it falls back to the declared dependencies.
 
+The graph covers the build classpath too, so a vulnerable build plugin dependency raises an alert like any other.
+Kover 0.9.11's HTML reporter brings FreeMarker 2.3.32 (GHSA-27j2-h3m2-8237, critical), so the root build script's
+`buildscript` block constrains it to the catalog's `freemarker` (2.3.35); drop the constraint and the catalog entry
+once a Kover release brings 2.3.35 or later itself. The submitted graph puts every configuration of the build in one
+manifest, which GitHub names `settings.gradle.kts`, so that is the file an alert or the review names whichever
+project resolved the package; `./gradlew buildEnvironment` and `:<module>:dependencies` show where it comes from. On
+the first pull request after the workflow arrived, master had no snapshot, so the review counted every resolved
+package as added and waited out its 5-minute `retry-on-snapshot-warnings-timeout`; once master's pushes submit, a
+pull request is compared against its base's snapshot.
+
 `weekly.yml` runs on Mondays at 06:53 UTC and by hand. `newer-jdk` runs the JVM tests on JDK 21 and 25 through
 `-PtestJdk` (setup-java installs the JDK alongside 17, and setup-gradle makes it visible to Gradle's toolchain
 lookup), and `mutation` runs `./gradlew pitest` and uploads the reports, which no score threshold fails.

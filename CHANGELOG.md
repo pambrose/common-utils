@@ -69,6 +69,10 @@ All notable changes to Common Utils are documented in this file.
   PIT mutation testing, uploading its reports. The Test workflow also runs weekly, to catch runner image changes.
 - A new actionlint workflow (`make actionlint`) checks the workflows for correctness, with shellcheck over their
   `run:` scripts, alongside zizmor's security audit. It is in `RELEASE_REQUIRED_JOBS`.
+- The root build classpath constrains FreeMarker to 2.3.35 (catalog `freemarker`). Kover 0.9.11's HTML reporter
+  brought 2.3.32, which has a critical path-traversal advisory (GHSA-27j2-h3m2-8237) and was the one vulnerable
+  package dependency review found in the newly submitted graph. Build-only: no published module depends on it, and
+  Kover's reports render as before.
 - `make ci` runs actionlint and the smoke test too.
 
 ### Documentation
