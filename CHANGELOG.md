@@ -12,6 +12,11 @@ All notable changes to Common Utils are documented in this file.
   quadratic compile time for long wildcard patterns, a regression in minimatch 11.0.0. Both stay on the majors already
   pinned, so mocha's calls are unaffected. 11.0.9 is the newest minimatch release past the 7-day cooldown Dependabot
   uses here. Build-only, with no effect on consumers.
+- Raise the `yarnResolutions` pin for `ws` to 8.23.0 (from 8.21.0), closing two Dependabot alerts on the JS and wasm
+  toolchain lockfiles: GHSA-37g9-w4hg-h9qr (high), where a peer that floods pings while not reading made ws buffer
+  automatic pongs until the process ran out of memory. ws is the npm dependency Ktor's JS client declares (8.20.1),
+  carried by ktor-client-utils' JS and wasmJs test packages. 8.23.0 is the first fixed release; 8.23.1 is still inside
+  the 7-day cooldown. Build-only: consumers get the ws version their own Ktor declares.
 
 ## [5.4.0] - 2026-11-28
 
