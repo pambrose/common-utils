@@ -18,6 +18,8 @@ dependencies {
     runtimeOnly(libs.jackson.databind)
     runtimeOnly(libs.jackson.annotations)
     runtimeOnly(libs.jackson.datatype.jsr310)
+    // Raise the JSON-java that Resend also brings (20250517, GHSA-ghc9-756g-vrcv) the same way, for the same reason.
+    runtimeOnly(libs.org.json)
     api(libs.kotlinx.html)
     api(libs.ktor.http)
     api(libs.kotlinx.serialization.json)

@@ -16,6 +16,9 @@ All notable changes to Common Utils are documented in this file.
   BOM imported in a dependency's POM would not reach. email-utils lists all four Jackson modules Resend uses, so a
   Maven consumer's `jackson-annotations` and `jackson-datatype-jsr310` stay at databind's minor. No public API
   changes.
+- email-utils raises the JSON-java (`org.json:json`) its consumers get at runtime from Resend's 20250517 to 20260814,
+  the same way. 20250517 is affected by GHSA-ghc9-756g-vrcv (medium), unbounded resource use when `JSONTokener` reads
+  a long numeric string; it is fixed in 20260719.
 
 ### Changed
 
@@ -69,10 +72,16 @@ All notable changes to Common Utils are documented in this file.
   PIT mutation testing, uploading its reports. The Test workflow also runs weekly, to catch runner image changes.
 - A new actionlint workflow (`make actionlint`) checks the workflows for correctness, with shellcheck over their
   `run:` scripts, alongside zizmor's security audit. It is in `RELEASE_REQUIRED_JOBS`.
-- The root build classpath constrains FreeMarker to 2.3.35 (catalog `freemarker`). Kover 0.9.11's HTML reporter
-  brought 2.3.32, which has a critical path-traversal advisory (GHSA-27j2-h3m2-8237) and was the one vulnerable
-  package dependency review found in the newly submitted graph. Build-only: no published module depends on it, and
-  Kover's reports render as before.
+- The build raises the vulnerable dependencies that the newest Kover, Dokka and Kotlin plugin releases still bring,
+  which the newly submitted graph exposed. Build-only: none reaches a published module.
+  - The build classpath's FreeMarker goes to 2.3.35 (catalog `freemarker`): Kover 0.9.11's HTML reporter brought
+    2.3.32 (GHSA-27j2-h3m2-8237, critical path traversal). Kover's reports render as before.
+  - Jackson goes from 2.22.2 to the catalog's 2.22.4 on the build classpath (Dokka 2.3.0's plugin) and in Dokka's
+    generator and publication-plugin classpaths, through a new `toolConstraints` map that `raiseToolDependencies()`
+    applies in every project. The HTML docs build as before.
+  - The KMP modules' Swift export worker classpath, which no build step runs, gets OpenTelemetry 1.68.0 (catalog
+    `opentelemetry`) in place of the 1.41.0 that Kotlin 2.5.0's `swift-export-embeddable` brings
+    (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx).
 - `make ci` runs actionlint and the smoke test too.
 
 ### Documentation

@@ -15,6 +15,9 @@ versions = "0.67.0"
 # The root build script constrains the build classpath to it: Kover 0.9.11's HTML reporter brings 2.3.32
 # (GHSA-27j2-h3m2-8237). Drop it once Kover's own is 2.3.35 or later.
 freemarker = "2.3.35"
+# The root build script's toolConstraints raise the Swift export worker's to it: Kotlin 2.5.0's swift-export-embeddable
+# brings 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx). Drop it once Kotlin's own is 1.67.0 or later.
+opentelemetry = "1.68.0"
 
 # Kotlin & kotlinx
 # Governs the kotlin-scripting-* artifacts, kotlin-reflect and the Kotlin plugin ids. It is not necessarily what
@@ -67,6 +70,8 @@ resend = "4.32.0"
 jackson = "2.22.4"
 # jackson-annotations has carried only the minor version since 2.20; keep it at jackson's minor.
 jacksonAnnotations = "2.22"
+# Like Jackson, unused here: email-utils declares it to raise the 20250517 that Resend brings (GHSA-ghc9-756g-vrcv).
+orgJson = "20260814"
 
 # Testing
 kotest = "6.2.7"
@@ -155,6 +160,9 @@ jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", ver
 jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jacksonAnnotations" }
 jackson-datatype-jsr310 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
 
+# Other -- JSON-java (see the orgJson version)
+org-json = { module = "org.json:json", version.ref = "orgJson" }
+
 # Testing
 kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 kotest-framework-engine = { module = "io.kotest:kotest-framework-engine", version.ref = "kotest" }
@@ -168,8 +176,9 @@ pitest-command-line = { module = "org.pitest:pitest-command-line", version.ref =
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
 
-# Build classpath only (see the root build script's buildscript block)
+# Build classpath only (see the root build script's buildscript block and toolConstraints)
 freemarker = { module = "org.freemarker:freemarker", version.ref = "freemarker" }
+opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api", version.ref = "opentelemetry" }
 
 [bundles]
 # Frameworks
