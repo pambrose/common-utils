@@ -127,6 +127,16 @@ private inline fun <T> capturingServiceLogs(block: (logs: () -> List<ILoggingEve
 // The messages of the events logged at level.
 private fun List<ILoggingEvent>.messagesAt(level: Level) = filter { it.level == level }.map { it.formattedMessage }
 
+// Waits until message is logged at info. A test that expects "All ... services healthy" waits for it before closing the
+// service: startSync() returns once the service itself is running, possibly before its ServiceManager has seen every
+// service running, and closing then can stop a sub-service first, in which case Guava never calls healthy().
+private suspend fun awaitInfo(
+  logs: () -> List<ILoggingEvent>,
+  message: String,
+) {
+  eventually(5.seconds) { logs().messagesAt(Level.INFO).any { it == message } shouldBe true }
+}
+
 private fun noopService(name: String = "noop"): Service =
   object : AbstractIdleService() {
     override fun startUp() = Unit
@@ -926,11 +936,10 @@ class GenericServiceTests : StringSpec() {
         capturingServiceLogs { logs ->
           val service = TestJettyService()
           service.startSync()
+          awaitInfo(logs, "All TestJettyService services healthy")
           service.close()
           // The ServiceManager's listener can still be running when close() returns.
-          eventually(5.seconds) {
-            logs().messagesAt(Level.INFO).any { it == "All TestJettyService services stopped" } shouldBe true
-          }
+          awaitInfo(logs, "All TestJettyService services stopped")
           logs()
         }
 
@@ -958,10 +967,9 @@ class GenericServiceTests : StringSpec() {
         capturingServiceLogs { logs ->
           val service = TestJettyService(admin = enabledAdmin(), metrics = enabledMetrics())
           service.startSync()
+          awaitInfo(logs, "All TestJettyService services healthy")
           service.close()
-          eventually(5.seconds) {
-            logs().messagesAt(Level.INFO).any { it == "All TestJettyService services stopped" } shouldBe true
-          }
+          awaitInfo(logs, "All TestJettyService services stopped")
           logs()
         }
 
