@@ -75,21 +75,6 @@ class ServletService(
     initBlock(this)
   }
 
-  @Deprecated("Binary compatibility with the constructor that predates host", level = DeprecationLevel.HIDDEN)
-  constructor(
-    port: Int,
-    servletGroup: ServletGroup,
-    initBlock: ServletService.() -> Unit,
-  ) : this(port, servletGroup, null, [], initBlock)
-
-  @Deprecated("Binary compatibility with the constructor that predates filters", level = DeprecationLevel.HIDDEN)
-  constructor(
-    port: Int,
-    servletGroup: ServletGroup,
-    host: String? = null,
-    initBlock: ServletService.() -> Unit = {},
-  ) : this(port, servletGroup, host, [], initBlock)
-
   override fun startUp() {
     server.startOrStop()
     boundPort = server.localPort

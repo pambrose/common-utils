@@ -31,9 +31,6 @@ public final class com/pambrose/common/service/AbstractGenericService$Companion 
 }
 
 public final class com/pambrose/common/service/AdminConfig {
-	public synthetic fun <init> (ZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (ZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (ZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (ZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)V
 	public synthetic fun <init> (ZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Z
@@ -44,9 +41,7 @@ public final class com/pambrose/common/service/AdminConfig {
 	public final fun component6 ()Ljava/lang/String;
 	public final fun component7 ()Ljava/lang/String;
 	public final fun component8 ()Ljava/util/List;
-	public final synthetic fun copy (ZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/pambrose/common/service/AdminConfig;
 	public final fun copy (ZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)Lcom/pambrose/common/service/AdminConfig;
-	public static synthetic fun copy$default (Lcom/pambrose/common/service/AdminConfig;ZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/pambrose/common/service/AdminConfig;
 	public static synthetic fun copy$default (Lcom/pambrose/common/service/AdminConfig;ZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/pambrose/common/service/AdminConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEnabled ()Z
@@ -98,18 +93,10 @@ public final class com/pambrose/common/service/HttpServletGroup {
 public final class com/pambrose/common/service/KtorServletService : com/pambrose/common/concurrent/GenericIdleService {
 	public fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/pambrose/common/service/MetricsConfig {
-	public synthetic fun <init> (ZILjava/lang/String;ZZZZZZ)V
-	public synthetic fun <init> (ZILjava/lang/String;ZZZZZZLjava/lang/String;)V
-	public synthetic fun <init> (ZILjava/lang/String;ZZZZZZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (ZILjava/lang/String;ZZZZZZLjava/lang/String;ZZZ)V
-	public synthetic fun <init> (ZILjava/lang/String;ZZZZZZLjava/lang/String;ZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (ZILjava/lang/String;ZZZZZZLjava/lang/String;ZZZLjava/util/List;)V
 	public synthetic fun <init> (ZILjava/lang/String;ZZZZZZLjava/lang/String;ZZZLjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Z
@@ -126,11 +113,7 @@ public final class com/pambrose/common/service/MetricsConfig {
 	public final fun component7 ()Z
 	public final fun component8 ()Z
 	public final fun component9 ()Z
-	public final synthetic fun copy (ZILjava/lang/String;ZZZZZZLjava/lang/String;)Lcom/pambrose/common/service/MetricsConfig;
-	public final synthetic fun copy (ZILjava/lang/String;ZZZZZZLjava/lang/String;ZZZ)Lcom/pambrose/common/service/MetricsConfig;
 	public final fun copy (ZILjava/lang/String;ZZZZZZLjava/lang/String;ZZZLjava/util/List;)Lcom/pambrose/common/service/MetricsConfig;
-	public static synthetic fun copy$default (Lcom/pambrose/common/service/MetricsConfig;ZILjava/lang/String;ZZZZZZLjava/lang/String;ILjava/lang/Object;)Lcom/pambrose/common/service/MetricsConfig;
-	public static synthetic fun copy$default (Lcom/pambrose/common/service/MetricsConfig;ZILjava/lang/String;ZZZZZZLjava/lang/String;ZZZILjava/lang/Object;)Lcom/pambrose/common/service/MetricsConfig;
 	public static synthetic fun copy$default (Lcom/pambrose/common/service/MetricsConfig;ZILjava/lang/String;ZZZZZZLjava/lang/String;ZZZLjava/util/List;ILjava/lang/Object;)Lcom/pambrose/common/service/MetricsConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBufferPoolExportsEnabled ()Z
@@ -154,9 +137,6 @@ public final class com/pambrose/common/service/MetricsConfig {
 public final class com/pambrose/common/service/MetricsService : com/pambrose/common/concurrent/GenericIdleService {
 	public fun <init> (ILjava/lang/String;Ljava/lang/String;Lio/prometheus/metrics/model/registry/PrometheusRegistry;Ljava/util/List;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (ILjava/lang/String;Ljava/lang/String;Lio/prometheus/metrics/model/registry/PrometheusRegistry;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (ILjava/lang/String;Ljava/lang/String;Lio/prometheus/metrics/model/registry/PrometheusRegistry;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (ILjava/lang/String;Ljava/lang/String;Lio/prometheus/metrics/model/registry/PrometheusRegistry;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (ILjava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public final fun getHealthCheck ()Lcom/codahale/metrics/health/HealthCheck;
 	public fun toString ()Ljava/lang/String;
 }
@@ -169,14 +149,10 @@ public final class com/pambrose/common/service/ServletGroup {
 public final class com/pambrose/common/service/ServletService : com/pambrose/common/concurrent/GenericIdleService {
 	public fun <init> (ILcom/pambrose/common/service/ServletGroup;Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/ServletGroup;Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (ILcom/pambrose/common/service/ServletGroup;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (ILcom/pambrose/common/service/ServletGroup;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (ILcom/pambrose/common/service/ServletGroup;Lkotlin/jvm/functions/Function1;)V
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/pambrose/common/service/ZipkinConfig {
-	public synthetic fun <init> (ZLjava/lang/String;ILjava/lang/String;Ljava/lang/String;)V
 	public fun <init> (ZLjava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (ZLjava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Z
@@ -185,9 +161,7 @@ public final class com/pambrose/common/service/ZipkinConfig {
 	public final fun component4 ()Ljava/lang/String;
 	public final fun component5 ()Ljava/lang/String;
 	public final fun component6 ()Ljava/lang/String;
-	public final synthetic fun copy (ZLjava/lang/String;ILjava/lang/String;Ljava/lang/String;)Lcom/pambrose/common/service/ZipkinConfig;
 	public final fun copy (ZLjava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/pambrose/common/service/ZipkinConfig;
-	public static synthetic fun copy$default (Lcom/pambrose/common/service/ZipkinConfig;ZLjava/lang/String;ILjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/pambrose/common/service/ZipkinConfig;
 	public static synthetic fun copy$default (Lcom/pambrose/common/service/ZipkinConfig;ZLjava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/pambrose/common/service/ZipkinConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEnabled ()Z
@@ -203,7 +177,6 @@ public final class com/pambrose/common/service/ZipkinConfig {
 public final class com/pambrose/common/service/ZipkinReporterService : com/pambrose/common/concurrent/GenericIdleService {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public final fun getDefaultServiceName ()Ljava/lang/String;
 	public final fun newTracing (Ljava/lang/String;)Lbrave/Tracing;
 	public static synthetic fun newTracing$default (Lcom/pambrose/common/service/ZipkinReporterService;Ljava/lang/String;ILjava/lang/Object;)Lbrave/Tracing;

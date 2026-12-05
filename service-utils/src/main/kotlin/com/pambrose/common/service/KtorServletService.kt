@@ -87,23 +87,6 @@ class KtorServletService(
     initBlock(this)
   }
 
-  @Deprecated("Binary compatibility with the constructor that predates host", level = DeprecationLevel.HIDDEN)
-  constructor(
-    port: Int,
-    servletGroup: HttpServletGroup,
-    initKtor: Application.() -> Unit,
-    initBlock: KtorServletService.() -> Unit,
-  ) : this(port, servletGroup, initKtor, null, [], initBlock)
-
-  @Deprecated("Binary compatibility with the constructor that predates filters", level = DeprecationLevel.HIDDEN)
-  constructor(
-    port: Int,
-    servletGroup: HttpServletGroup,
-    initKtor: Application.() -> Unit = {},
-    host: String? = null,
-    initBlock: KtorServletService.() -> Unit = {},
-  ) : this(port, servletGroup, initKtor, host, [], initBlock)
-
   override fun startUp() {
     try {
       ktorServer.start(wait = false)

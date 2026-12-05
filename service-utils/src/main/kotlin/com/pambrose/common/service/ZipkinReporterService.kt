@@ -62,15 +62,6 @@ class ZipkinReporterService internal constructor(
     initBlock: ZipkinReporterService.() -> Unit = {},
   ) : this(url, defaultServiceName, OkHttpSender.create(url), initBlock)
 
-  @Deprecated(
-    "Binary compatibility with the constructor that predates defaultServiceName",
-    level = DeprecationLevel.HIDDEN,
-  )
-  constructor(
-    url: String,
-    initBlock: ZipkinReporterService.() -> Unit,
-  ) : this(url, DEFAULT_SERVICE_NAME, initBlock)
-
   // The flusher thread holds a batch for up to the message timeout before sending it, and close() waits only its
   // close timeout (1 second by default) for that thread. A shorter message timeout lets the final batch go out
   // before close() gives up, without making shutdown any slower.

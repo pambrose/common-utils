@@ -54,45 +54,4 @@ data class AdminConfig(
   val threadDumpPath: String,
   val host: String? = null,
   val filters: List<Filter> = [],
-) {
-  @Deprecated("Binary compatibility with the constructor that predates host", level = DeprecationLevel.HIDDEN)
-  constructor(
-    enabled: Boolean,
-    port: Int,
-    pingPath: String,
-    versionPath: String,
-    healthCheckPath: String,
-    threadDumpPath: String,
-  ) : this(enabled, port, pingPath, versionPath, healthCheckPath, threadDumpPath, null, [])
-
-  @Deprecated("Binary compatibility with the constructor that predates filters", level = DeprecationLevel.HIDDEN)
-  constructor(
-    enabled: Boolean,
-    port: Int,
-    pingPath: String,
-    versionPath: String,
-    healthCheckPath: String,
-    threadDumpPath: String,
-    host: String? = null,
-  ) : this(enabled, port, pingPath, versionPath, healthCheckPath, threadDumpPath, host, [])
-
-  @Deprecated("Binary compatibility with the copy that predates filters", level = DeprecationLevel.HIDDEN)
-  fun copy(
-    enabled: Boolean = this.enabled,
-    port: Int = this.port,
-    pingPath: String = this.pingPath,
-    versionPath: String = this.versionPath,
-    healthCheckPath: String = this.healthCheckPath,
-    threadDumpPath: String = this.threadDumpPath,
-    host: String? = this.host,
-  ): AdminConfig =
-    copy(
-      enabled = enabled,
-      port = port,
-      pingPath = pingPath,
-      versionPath = versionPath,
-      healthCheckPath = healthCheckPath,
-      threadDumpPath = threadDumpPath,
-      host = host,
-    )
-}
+)

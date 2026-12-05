@@ -64,7 +64,7 @@ class UrlSourceLimitsTests : StringSpec() {
     maxBytesTests()
     fetchTimeoutTests()
     abandonedFetchTests()
-    compatibilityTests()
+    javaCallerTests()
   }
 
   private fun redirectTests() {
@@ -252,37 +252,8 @@ class UrlSourceLimitsTests : StringSpec() {
     }
   }
 
-  // The constructors and the repository file overload that predate the limits stay callable from compiled code.
-  private fun compatibilityTests() {
-    "the constructors and file overload that predate the limits still work and follow no redirect" {
-      withServers { target, internalHits ->
-        val marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
-        val long = Long::class.javaPrimitiveType
-        val int = Int::class.javaPrimitiveType
-        val string = String::class.java
-        val seconds = Duration::class.java.getMethod("unbox-impl").invoke(1.seconds) as Long
-
-        // Mask bits 1 and 2 default connectTimeout and readTimeout.
-        val source =
-          UrlSource::class.java.getConstructor(string, long, long, int, marker)
-            .newInstance("$target/content", 0L, 0L, 0b110, null)
-        source.content shouldBe "content"
-
-        val host = target.removePrefix("http://")
-        val repo = GitHubRepo(OwnerType.User, "owner", "repo", scheme = "http://", domainName = host)
-        // Mask bits 4 and 5 default connectTimeout and readTimeout.
-        val gitHubFile =
-          GitHubFile::class.java.getConstructor(GitHubRepo::class.java, string, string, string, long, long, int, marker)
-            .newInstance(repo, "main", "src", "App.kt", 0L, 0L, 0b110000, null)
-        shouldThrow<ProtocolException> { gitHubFile.content }
-
-        val file = repo.javaClass.methods.single { it.name.startsWith("file-") && it.parameterCount == 3 }
-        val repoFile = file.invoke(repo, "main/src/App.kt", seconds, seconds) as UrlSource
-        shouldThrow<ProtocolException> { repoFile.content }
-        internalHits.load() shouldBe 0
-      }
-    }
-
+  // Java callers, which cannot pass the Kotlin Duration parameters, use the java.time.Duration constructor.
+  private fun javaCallerTests() {
     "Java callers can set every limit" {
       withServers { target, _ ->
         val oneSecond = java.time.Duration.ofSeconds(1)
