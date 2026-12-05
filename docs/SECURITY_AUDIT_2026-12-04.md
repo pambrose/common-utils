@@ -81,26 +81,26 @@ coordinates, 993 graph packages: 0 affected). No secrets are committed.
 ## Issues
 
 ### core-utils
-- [ ] **SA-001** `MEDIUM` · A05/A10 — `toPattern` / `asRegex()` glob conversion allows catastrophic backtracking (ReDoS) on user-supplied wildcards ([details](#sa-001)) — in progress (#257)
+- [x] **SA-001** `MEDIUM` · A05/A10 — `toPattern` / `asRegex()` glob conversion allows catastrophic backtracking (ReDoS) on user-supplied wildcards ([details](#sa-001)) — fixed in #257
 - [ ] **SA-002** `LOW` · A01/A10 — `UrlSource` follows cross-host redirects, has no overall deadline and reads unbounded bodies ([details](#sa-002))
 - [ ] **SA-003** `LOW` · A09 — README says `maskUrlCredentials()` makes connection strings safe to log; JDBC query/semicolon/Oracle forms pass through unmasked ([details](#sa-003))
 - [ ] **SA-004** `INFO` · A04 — Hash, random and `obfuscate()` helpers are documented in ways that invite security use they are not fit for ([details](#sa-004))
 
 ### json-utils
-- [ ] **SA-005** `LOW` · A09 — Parse and accessor error messages repeat raw payload content (secrets, line breaks) despite the stated no-content rule ([details](#sa-005)) — in progress (#257)
+- [x] **SA-005** `LOW` · A09 — Parse and accessor error messages repeat raw payload content (secrets, line breaks) despite the stated no-content rule ([details](#sa-005)) — fixed in #257
 
 ### ktor-server-utils
-- [ ] **SA-006** `LOW` · A02/A10 — `Route.servlet` lets servlet exceptions reach Ktor's default 500, whose body is the exception message; also reaches service-utils' `KtorServletService` (follows R3-015) ([details](#sa-006)) — in progress (#257)
+- [x] **SA-006** `LOW` · A02/A10 — `Route.servlet` lets servlet exceptions reach Ktor's default 500, whose body is the exception message; also reaches service-utils' `KtorServletService` (follows R3-015) ([details](#sa-006)) — fixed in #257
 - [ ] **SA-007** `LOW` · A01 — `HerokuHttpsRedirect` without `host` redirects to `X-Forwarded-Host` / `Forwarded` when those plugins are installed, and the docs say Heroku's router makes the fallback safe (follows R3-011) ([details](#sa-007))
 - [ ] **SA-008** `INFO` · A05 — README `/whoami` example reflects the client-controlled host into a `text/html` response ([details](#sa-008))
 - [ ] **SA-009** `INFO` · A09 — `HerokuHttpsRedirect` logs full request targets (query strings with tokens) at DEBUG/TRACE ([details](#sa-009))
 
 ### service-utils (and prometheus-utils)
-- [ ] **SA-010** `MEDIUM` · A02/A10 — `/healthcheck` returns failing checks' exception type, message, stack trace and causes to unauthenticated clients (follows R3-015) ([details](#sa-010)) — in progress (#257)
+- [x] **SA-010** `MEDIUM` · A02/A10 — `/healthcheck` returns failing checks' exception type, message, stack trace and causes to unauthenticated clients (follows R3-015) ([details](#sa-010)) — fixed in #257
 - [ ] **SA-011** `LOW` · A01/A02 — Admin and metrics servers bind every interface by default, are unauthenticated, offer no way to add auth, and the docs don't warn (follows CR-053) ([details](#sa-011))
-- [ ] **SA-012** `LOW` · A09 — `ZipkinReporterService.toString` logs the full collector URL, query-string tokens included, at INFO on start and stop ([details](#sa-012)) — in progress (#257)
+- [x] **SA-012** `LOW` · A09 — `ZipkinReporterService.toString` logs the full collector URL, query-string tokens included, at INFO on start and stop ([details](#sa-012)) — fixed in #257
 - [ ] **SA-013** `LOW` · A04 — `ZipkinConfig` hard-codes `http://`, so spans from a `GenericService` cannot be sent over TLS ([details](#sa-013))
-- [ ] **SA-014** `LOW` · A09/A10 — Each unauthenticated `/healthcheck` (and each `/metrics` scrape with a throwing sampler) adds a WARN line while unhealthy ([details](#sa-014)) — in progress (#257)
+- [x] **SA-014** `LOW` · A09/A10 — Each unauthenticated `/healthcheck` (and each `/metrics` scrape with a throwing sampler) adds a WARN line while unhealthy ([details](#sa-014)) — fixed in #257
 
 ### guava-utils
 - [ ] **SA-015** `INFO` · A10 — `ByteArray.unzip(maxBytes)` does not apply the limit to input that is not gzipped ([details](#sa-015))
@@ -122,7 +122,7 @@ coordinates, 993 graph packages: 0 affected). No secrets are committed.
 - [ ] **SA-025** `INFO` · A10 — README says the enabled-but-misconfigured (fail-open) warning appears "at startup"; it appears only on first use ([details](#sa-025))
 
 ### redis-utils
-- [ ] **SA-026** `LOW` · A09 — An unescaped `#` or `?` in a password with an all-digit prefix passes validation, dials the wrong host and logs the password prefix (follows R3-051) ([details](#sa-026)) — in progress (#257)
+- [x] **SA-026** `LOW` · A09 — An unescaped `#` or `?` in a password with an all-digit prefix passes validation, dials the wrong host and logs the password prefix (follows R3-051) ([details](#sa-026)) — fixed in #257
 - [ ] **SA-027** `INFO` · A05 — `scanKeys` patterns built from request data allow glob injection, with no escaping helper or warning ([details](#sa-027))
 
 ### exposed-utils
@@ -132,7 +132,7 @@ coordinates, 993 graph packages: 0 affected). No secrets are committed.
 - [ ] **SA-029** `LOW` · A02/A04 — `GrpcDsl.channel` and `server` default to plaintext, reversing grpc-java's TLS default, and the README has no security section (follows CR-119) ([details](#sa-029))
 
 ### Build, CI & release
-- [ ] **SA-030** `LOW` · A03 — `yarnResolutions` pins `minimatch` 11.0.9, inside GHSA-3924-r96c-gp9w (JS/wasm test toolchain only) ([details](#sa-030)) — in progress (#257)
+- [x] **SA-030** `LOW` · A03 — `yarnResolutions` pins `minimatch` 11.0.9, inside GHSA-3924-r96c-gp9w (JS/wasm test toolchain only) ([details](#sa-030)) — fixed in #257
 - [ ] **SA-031** `LOW` · A08 — Publishing secrets exported to `./gradlew` can persist in long-lived Gradle/Kotlin daemon environments; `*.hprof` is not git-ignored ([details](#sa-031))
 - [ ] **SA-032** `LOW` · A03 — Known-vulnerable dependencies block neither a merge nor `make release` ([details](#sa-032))
 - [ ] **SA-033** `LOW` · A08 — `make release` does not re-check HEAD and a clean tree before publishing and tagging *(PLAUSIBLE)* ([details](#sa-033))
