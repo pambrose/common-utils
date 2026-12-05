@@ -166,8 +166,7 @@ This module depends on:
 - Kotlin Standard Library
 - Jedis (`redis.clients:jedis`), an `api` dependency
 - kotlin-logging and kotlinx-coroutines, internally
-- Not core-utils, since 6.0.0: no core-utils type is in this module's API, so 5.4.0 moved it to the runtime classpath
-  only, for code compiled against earlier releases, and 6.0.0 removed it. Depend on core-utils yourself to use it.
+- Not core-utils: depend on it yourself to use it
 
 ## Installation
 

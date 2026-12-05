@@ -1,4 +1,4 @@
-@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction", "SpreadOperator")
+@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction")
 
 package com.pambrose.common.service
 
@@ -6,18 +6,6 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
-import jakarta.servlet.Filter
-import jakarta.servlet.FilterChain
-import jakarta.servlet.ServletRequest
-import jakarta.servlet.ServletResponse
-
-private class PassThroughFilter : Filter {
-  override fun doFilter(
-    request: ServletRequest,
-    response: ServletResponse,
-    chain: FilterChain,
-  ) = chain.doFilter(request, response)
-}
 
 class AdminConfigTests : StringSpec() {
   init {

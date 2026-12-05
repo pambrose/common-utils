@@ -173,15 +173,6 @@ private enum class FilteredServer(
     }
 }
 
-private val GenericIdleService.port: Int
-  get() =
-    when (this) {
-      is MetricsService -> boundPort
-      is ServletService -> boundPort
-      is KtorServletService -> boundPort
-      else -> error("${this::class.simpleName} has no server")
-    }
-
 private val adminWithFilters =
   AdminConfig(
     enabled = true,
@@ -287,8 +278,8 @@ class ServerFilterTests : StringSpec() {
       "a $server server's filters answer requests without credentials, and pass the others to its servlet" {
         val service = server.newService([BasicAuthFilter(ADMIN_USER, ADMIN_PASSWORD)])
         service.whileRunning {
-          checkGuarded(service.port, server.path, adminAuth, metricsAuth, "admin")
-          httpGet(service.port, server.path, adminAuth).body() shouldNotContain "Unauthorized"
+          checkGuarded(service.boundPort, server.path, adminAuth, metricsAuth, "admin")
+          httpGet(service.boundPort, server.path, adminAuth).body() shouldNotContain "Unauthorized"
         }
       }
     }
@@ -297,8 +288,8 @@ class ServerFilterTests : StringSpec() {
       listOf(FilteredServer.Jetty, FilteredServer.Metrics).forEach { server ->
         val service = server.newService([BasicAuthFilter(ADMIN_USER, ADMIN_PASSWORD)])
         service.whileRunning {
-          httpGet(service.port, "/missing").statusCode() shouldBe 401
-          httpGet(service.port, "/missing", adminAuth).statusCode() shouldBe 404
+          httpGet(service.boundPort, "/missing").statusCode() shouldBe 401
+          httpGet(service.boundPort, "/missing", adminAuth).statusCode() shouldBe 404
         }
       }
     }
@@ -306,7 +297,7 @@ class ServerFilterTests : StringSpec() {
     "a server without filters serves its servlet to anyone, as before" {
       FilteredServer.entries.forEach { server ->
         val service = server.newService([])
-        service.whileRunning { httpGet(service.port, server.path).statusCode() shouldBe 200 }
+        service.whileRunning { httpGet(service.boundPort, server.path).statusCode() shouldBe 200 }
       }
     }
   }
@@ -319,7 +310,7 @@ class ServerFilterTests : StringSpec() {
         service.whileRunning {
           trail shouldContainExactly ["first init", "second init"]
           trail.clear()
-          httpGet(service.port, server.path).statusCode() shouldBe 200
+          httpGet(service.boundPort, server.path).statusCode() shouldBe 200
           trail shouldContainExactly ["first request", "second request"]
           trail.clear()
         }
@@ -345,8 +336,8 @@ class ServerFilterTests : StringSpec() {
         trail.drop(1).toSet() shouldBe
           setOf("one init as ${RecordingServlet::class.java.name}", "two init as ${RecordingServlet::class.java.name}")
         trail.clear()
-        httpGet(service.port, "/one").body() shouldBe "one"
-        httpGet(service.port, "/two").body() shouldBe "two"
+        httpGet(service.boundPort, "/one").body() shouldBe "one"
+        httpGet(service.boundPort, "/two").body() shouldBe "two"
         trail shouldContainExactly ["filter request", "one request", "filter request", "two request"]
         trail.clear()
       }
@@ -400,7 +391,7 @@ class ServerFilterTests : StringSpec() {
       "a $server server answers a request whose filter throws with a 500 that does not reveal the exception" {
         val service = server.newService([ThrowingFilter()])
         service.whileRunning {
-          httpGet(service.port, server.path).apply {
+          httpGet(service.boundPort, server.path).apply {
             statusCode() shouldBe 500
             body() shouldNotContain FILTER_SECRET
             body() shouldNotContain "IllegalStateException"

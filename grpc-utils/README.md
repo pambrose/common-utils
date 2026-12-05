@@ -255,8 +255,7 @@ warns. The in-process transport never warns. The check sees only `tlsContext`: a
 
 ### Upgrading to 6.0.0
 
-`channel` now defaults to TLS with the JVM default trust store instead of `PLAINTEXT_CONTEXT`. The default lives
-in this library, so code compiled against 5.x picks it up too, without being recompiled. A call that omitted
+`channel` now defaults to TLS with the JVM default trust store instead of `PLAINTEXT_CONTEXT`. A call that omitted
 `tlsContext` and dialed a plaintext server now fails with `UNAVAILABLE` on its first RPC. Either serve TLS from
 that server (the better fix), or keep plaintext by passing it explicitly:
 

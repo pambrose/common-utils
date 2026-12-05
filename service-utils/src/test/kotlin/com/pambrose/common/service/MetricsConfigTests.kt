@@ -1,22 +1,10 @@
-@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction", "SpreadOperator")
+@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction")
 
 package com.pambrose.common.service
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
-import jakarta.servlet.Filter
-import jakarta.servlet.FilterChain
-import jakarta.servlet.ServletRequest
-import jakarta.servlet.ServletResponse
-
-private class NoOpFilter : Filter {
-  override fun doFilter(
-    request: ServletRequest,
-    response: ServletResponse,
-    chain: FilterChain,
-  ) = chain.doFilter(request, response)
-}
 
 class MetricsConfigTests : StringSpec() {
   init {
@@ -58,7 +46,7 @@ class MetricsConfigTests : StringSpec() {
 
   private fun customValueTests() {
     "custom values are set correctly" {
-      val filter = NoOpFilter()
+      val filter = PassThroughFilter()
       val config = MetricsConfig(
         enabled = true,
         port = 9090,

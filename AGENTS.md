@@ -13,11 +13,11 @@ code in `src/jvmMain` (the JVM artifact keeps the full pre-KMP API). All other m
 on core-utils' jvm variant via ordinary project dependencies. json-utils, email-utils, recaptcha-utils,
 script-utils-common (and through it the script-utils-* engines) and service-utils export it as `api`. grpc-utils
 takes it as `implementation`, since no core-utils type is in its public API. guava-utils, redis-utils and zipkin-utils
-do not depend on it: 5.4.0 moved it to `runtimeOnly`, for code compiled against earlier releases, and 6.0.0 dropped it.
-They declare what they use themselves (kotlin-logging, kotlinx-coroutines), as `api` where it is in their API
-(guava-utils' `KLogger`). jetty-utils, dropwizard-utils, prometheus-utils, exposed-utils and ktor-server-utils do not
-depend on core-utils (they declare kotlin-logging directly where they log), and neither does ktor-client-utils. Don't add core-utils to a module for one helper: as `api`, every
-consumer inherits its whole `api` surface.
+do not depend on it, and declare what they use themselves (kotlin-logging, kotlinx-coroutines), as `api` where it is
+in their API (guava-utils' `KLogger`). jetty-utils, dropwizard-utils, prometheus-utils, exposed-utils and
+ktor-server-utils do not depend on core-utils (they declare kotlin-logging directly where they log), and neither does
+ktor-client-utils. Don't add core-utils to a module for one helper: as `api`, every consumer inherits its whole `api`
+surface.
 
 ## Common Development Commands
 

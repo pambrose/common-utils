@@ -254,7 +254,7 @@ This module depends on:
 - Kotlin Standard Library
 - core-utils
 - Kotlinx Serialization JSON
-- kotlin-logging, internally (an `api` dependency before 6.0.0, for the removed `JsonElementUtils.logger`)
+- kotlin-logging, internally
 
 ## Installation
 

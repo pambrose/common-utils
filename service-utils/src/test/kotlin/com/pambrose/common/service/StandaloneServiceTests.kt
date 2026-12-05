@@ -18,7 +18,6 @@
 
 package com.pambrose.common.service
 
-import com.pambrose.common.concurrent.GenericIdleService
 import com.pambrose.common.servlet.VersionServlet
 import com.google.common.util.concurrent.Service
 import io.kotest.assertions.throwables.shouldThrow
@@ -29,15 +28,6 @@ import io.kotest.matchers.string.shouldContain
 import jakarta.servlet.http.HttpServlet
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
-
-private val GenericIdleService.boundPort: Int
-  get() =
-    when (this) {
-      is MetricsService -> boundPort
-      is ServletService -> boundPort
-      is KtorServletService -> boundPort
-      else -> error("${this::class.simpleName} has no server")
-    }
 
 // MetricsService, ServletService and KtorServletService built directly, rather than through a GenericService, which
 // always passes every argument. The optional arguments keep their defaults, except that the servers sent requests

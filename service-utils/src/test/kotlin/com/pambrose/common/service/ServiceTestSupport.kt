@@ -18,6 +18,10 @@ package com.pambrose.common.service
 
 import com.pambrose.common.concurrent.GenericIdleService
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import jakarta.servlet.Filter
+import jakarta.servlet.FilterChain
+import jakarta.servlet.ServletRequest
+import jakarta.servlet.ServletResponse
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -33,6 +37,25 @@ import java.net.http.HttpResponse
  * `127.0.0.1` to the same port, and the more specific listener then receives every loopback connection.
  */
 internal const val LOOPBACK = "127.0.0.1"
+
+/** A filter that passes every request on unchanged. */
+internal class PassThroughFilter : Filter {
+  override fun doFilter(
+    request: ServletRequest,
+    response: ServletResponse,
+    chain: FilterChain,
+  ) = chain.doFilter(request, response)
+}
+
+/** The port the OS chose for a standalone server: a [MetricsService], [ServletService] or [KtorServletService]. */
+internal val GenericIdleService.boundPort: Int
+  get() =
+    when (this) {
+      is MetricsService -> boundPort
+      is ServletService -> boundPort
+      is KtorServletService -> boundPort
+      else -> error("${this::class.simpleName} has no server")
+    }
 
 internal fun httpGet(
   port: Int,

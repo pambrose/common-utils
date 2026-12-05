@@ -58,7 +58,7 @@ class ZipkinReporterService internal constructor(
    */
   constructor(
     url: String,
-    defaultServiceName: String = DEFAULT_SERVICE_NAME,
+    defaultServiceName: String = "unknown",
     initBlock: ZipkinReporterService.() -> Unit = {},
   ) : this(url, defaultServiceName, OkHttpSender.create(url), initBlock)
 
@@ -106,9 +106,6 @@ class ZipkinReporterService internal constructor(
 
   private companion object {
     private val logger = KotlinLogging.logger {}
-
-    // Brave's own default for Tracing.Builder.localServiceName.
-    private const val DEFAULT_SERVICE_NAME = "unknown"
 
     private const val MESSAGE_TIMEOUT_MILLIS = 500L
 

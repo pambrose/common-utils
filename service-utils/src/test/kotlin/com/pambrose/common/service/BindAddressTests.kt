@@ -28,19 +28,8 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import jakarta.servlet.Filter
-import jakarta.servlet.FilterChain
-import jakarta.servlet.ServletRequest
-import jakarta.servlet.ServletResponse
 
 private const val EVERY_INTERFACE = "0.0.0.0"
-
-private class AllowAllFilter : Filter {
-  override fun doFilter(
-    request: ServletRequest,
-    response: ServletResponse,
-    chain: FilterChain,
-  ) = chain.doFilter(request, response)
-}
 
 // Each standalone server, built with the given host and filters. None of them is sent a request.
 private val servers: List<Pair<String, (String?, List<Filter>) -> GenericIdleService>> =
@@ -105,7 +94,7 @@ class BindAddressTests : StringSpec() {
 
       "a $name that binds every interface behind filters says so in its WARN" {
         listOf(1 to "its 1 filter first", 2 to "its 2 filters first").forEach { (count, text) ->
-          val warnings = warningsWhileRunning(newService, List(count) { AllowAllFilter() }, EVERY_INTERFACE)
+          val warnings = warningsWhileRunning(newService, List(count) { PassThroughFilter() }, EVERY_INTERFACE)
           warnings shouldHaveSize 1
           warnings.single().apply {
             this shouldContain "$name listens on every interface ($EVERY_INTERFACE, port "

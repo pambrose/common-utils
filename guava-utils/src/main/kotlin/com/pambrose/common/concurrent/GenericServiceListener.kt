@@ -17,7 +17,6 @@
 
 package com.pambrose.common.concurrent
 
-import com.pambrose.common.dsl.GuavaDsl
 import com.pambrose.common.dsl.GuavaDsl.serviceListener
 import com.google.common.util.concurrent.Service
 import io.github.oshai.kotlinlogging.KLogger
@@ -26,8 +25,6 @@ import io.github.oshai.kotlinlogging.KLogger
  * Creates a [Service.Listener] for this [Service] that logs all lifecycle transitions using the provided [logger]:
  * running and terminated at INFO, the starting and stopping that lead to them at DEBUG, and failed at ERROR with
  * its cause.
- *
- * Before 6.0.0, Java callers got a method declared to return the mutable [GuavaDsl.ServiceListenerHelper].
  *
  * @param logger the [KLogger] instance to use for logging lifecycle events.
  * @return a configured [Service.Listener].
