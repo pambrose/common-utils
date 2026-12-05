@@ -76,19 +76,29 @@ Run `make help` for a self-documenting list of every target.
 - `make publish-snapshot` - Publish `-SNAPSHOT` to Maven Central (requires the `GPG_SIGNING_KEY_ID` env var, the
   `gradle-signing-password` keychain entry (account `gpg-signing`), and the `maven-central-username` and
   `maven-central-password` keychain entries (account `maven-central`))
-- `make publish-maven-central` - Publish and release to Maven Central (same prerequisites)
+- `make publish-maven-central` - Publish and release to Maven Central (same prerequisites). It publishes only while
+  HEAD is the Makefile's `RELEASE_SHA` (HEAD when make started, or the commit `make release` passes down) and the
+  working tree is clean
 - `make release` - Release the version in `gradle.properties` once its release PR (the version bump, CHANGELOG,
   RELEASE_NOTES, README and llms.txt) has merged: `make release-check`, then `make tests`, then a confirmation prompt,
-  `make publish-maven-central`, and `make release-tag`, which tags HEAD as the version and pushes the tag. A tag on
-  HEAD that creating the GitHub release first already made is reused. When the GitHub release doesn't exist yet, it
-  prints the `gh release create` command. It needs the publish targets' prerequisites and a logged-in `gh`
+  `make publish-maven-central`, and `make release-tag`, which tags the release commit as the version and pushes the
+  tag. A tag on that commit that creating the GitHub release first already made is reused. When the GitHub release
+  doesn't exist yet, it prints the `gh release create` command. It needs the publish targets' prerequisites and a
+  logged-in `gh`. It records HEAD as `RELEASE_SHA` when it starts and passes it to every step: `release-check`
+  verifies that commit, and the publish and tag steps refuse to run once HEAD has moved off it or the working tree is
+  no longer clean, however long `make tests` and the prompt took. Run on its own, `make release-tag` checks against
+  HEAD as it was when it started; `make release-tag RELEASE_SHA=<full sha>` names the commit
 - `make release-check` - Publishes nothing; fails unless the checkout is fit to publish the version. The version is
   final (no `-SNAPSHOT`, `-rc`, `-beta` or `-alpha`), the tree is clean, and HEAD is `origin/master`. CHANGELOG.md
   and RELEASE_NOTES.md have a dated section for it, and the latter links the diff from the previous release.
   README.md and llms.txt mention it and no longer give the previous version in a coordinate, a Maven `<version>` or
   llms.txt's Version line. No tag of the version is on another commit, here or on GitHub. Every CI check on HEAD
   passed, and each job in the Makefile's `RELEASE_REQUIRED_JOBS` ran and passed, so renaming a CI job means updating
-  that list. Finally, no artifact of the version is on Maven Central yet. The artifact list comes from
+  that list. There is no open Dependabot alert, whatever its ecosystem or severity: Maven alerts cover the artifacts'
+  dependencies and the build classpath, npm ones the JS toolchain `make tests` runs, and Actions ones the CI that
+  vouches for the commit; dismissing one that doesn't apply, with a reason, on GitHub takes it off the list. Every
+  check is of `RELEASE_SHA`, which must be HEAD. Finally, no artifact of the version is on Maven Central yet. The
+  artifact list comes from
   `settings.gradle.kts` and `kmpModuleNames`, so adding a module needs no Makefile change
 - The Maven Central credentials are a user token's name and password from central.sonatype.com. The Makefile reads
   them from the macOS keychain and passes them only to the publishing commands, as
@@ -101,6 +111,16 @@ Run `make help` for a self-documenting list of every target.
   passphrase). The publish recipes then resolve each secret (`GPG_ENV`, `MAVEN_CENTRAL_ENV`) as a separate shell
   assignment and export it, stopping before `./gradlew` if a command fails or prints nothing. Don't go back to prefix
   assignments (`VAR="$(...)" ./gradlew`): a failing substitution there still runs Gradle, with the secret set to `""`.
+- The publish runs pass `PUBLISH_GRADLE_OPTS`. `--no-daemon` keeps the secrets in a single-use daemon that exits
+  with the build, where a daemon would keep them in its environment for up to 3 idle hours;
+  `-Pkotlin.compiler.execution.strategy=in-process` means no Kotlin daemon inherits them; `--no-configuration-cache`
+  keeps whatever the configuration reads from them out of `.gradle/configuration-cache`; and `-Dorg.gradle.jvmargs`
+  is `gradle.properties`' value plus `-XX:-HeapDumpOnOutOfMemoryError`, since a dump would hold the secrets. Keep these
+  options on any new target that exports a secret, and don't replace them with `./gradlew --stop`, which stops every
+  daemon of this Gradle version (other checkouts', the IDE's) but not the Kotlin daemon. `*.hprof` is git-ignored:
+  `org.gradle.jvmargs` turns on `-XX:+HeapDumpOnOutOfMemoryError` with no `HeapDumpPath` (no absolute path suits a
+  committed file on every OS), and a Gradle daemon's working directory is the checkout while it builds it, so an OOM
+  leaves `java_pid<N>.hprof` at the root.
 
 ## Architecture
 
@@ -225,8 +245,27 @@ of that action. `actionlint.yml` runs `make actionlint` on the same triggers, fo
 (expression types, action inputs, shellcheck over `run:` scripts); the runner image supplies Go and shellcheck. Run
 `make zizmor` and `make actionlint` before pushing a workflow change.
 
-Every job in `test.yml`, and `weekly.yml`'s `newer-jdk`, uploads `**/build/reports/` and `**/build/test-results/`
-as a `reports-<job>` artifact when it fails, kept 14 days, so a failure can be read in the HTML reports.
+`settings.gradle.kts`' `pluginManagement` searches the Gradle Plugin Portal, then Maven Central, except for
+`com.pambrose` and its subgroups (the `com.pambrose.kotlinter` and `com.pambrose.testing` plugin markers and
+`com.pambrose:pambrose-gradle-plugins`): an `exclusiveContent` block lets only Central serve those. They are
+published there alone, the Portal merely redirecting to Central for them, so nothing registered on the Portal under
+those coordinates can take their place. `smoke-test/` doesn't apply them and has no such filter. The build has no
+Gradle dependency verification (`gradle/verification-metadata.xml`): Dependabot cannot update that file, so every
+version-update PR would fail until it was regenerated by hand. The wrapper's `distributionSha256Sum`, the SHA-pinned
+actions, the yarn lockfiles' integrity hashes and the exclusive repository filter cover narrower risks instead.
+
+Every job in `test.yml` that runs Gradle, and `weekly.yml`'s `newer-jdk`, uploads `**/build/reports/` and
+`**/build/test-results/` as a `reports-<job>` artifact when it fails, kept 14 days, so a failure can be read in the
+HTML reports.
+
+The Codecov upload has a job of its own, `codecov` in `test.yml`, so `CODECOV_TOKEN` never reaches a job that runs
+the build, which compiles Dependabot-proposed versions. `test` saves the aggregated `build/reports/kover/report.xml`
+as the `kover-report` artifact (7 days); `codecov` checks out the repository without running anything from it (the
+uploader's file list maps the report's package paths to files), downloads the report and uploads that one file
+(`disable_search: true`, `plugins: noop`). It is not in `RELEASE_REQUIRED_JOBS`, since a failed upload doesn't fail
+it (`fail_ci_if_error: false`) and `test` enforces the coverage floors; a failed `codecov` job still blocks
+`release-check`, like any failed check on HEAD. zizmor's auditor persona (not the default one CI runs) still reports
+`secrets-outside-env` for it, since the token is a repository secret rather than an environment's.
 
 `dependencies.yml` gives GitHub the resolved dependency graph. GitHub's own graph reads only the catalog and the
 build scripts, so without it Dependabot sees none of the transitive dependencies (Netty, Jackson, protobuf, ...)
@@ -457,6 +496,29 @@ types are typealiases to the Java ones, so there is nothing to gain from the Jav
   loopback connections, which fail with `HTTP/1.1 header parser received no bytes`. For the same reason, a
   socket that holds a port or checks that one is free (`occupiedLoopbackPort()`, `shouldBeReleased()`) must
   bind the same address as the server.
+- Since 6.0.0 an admin or metrics server whose `host` is `null` binds 127.0.0.1 (`DEFAULT_HOST` in
+  `BindAddress.kt`). A test that needs every interface sets `host = "0.0.0.0"` and sends that server no requests.
+  Filters on the Ktor admin server come from `ServletFilters.kt`, which wraps each servlet, not from
+  ktor-server-utils. The Jetty servers start through `startOrStop()`, because Jetty doesn't stop what it started when
+  `Server.start()` fails.
+- ktor-server-utils' `HerokuHttpsRedirect` specs share `helloApp`, `rawRedirect` and `location` from
+  `HerokuHttpsRedirectTestSupport.kt`. `ktor-server-forwarded-header` is a test-only dependency, there to test how
+  `XForwardedHeaders`/`ForwardedHeaders` change the request host.
+- grpc-utils' `GrpcTransportSecurityTests` temporarily sets the `javax.net.ssl.trustStore*` system properties so the
+  committed test certificate becomes the JVM default trust store (the JDK rereads them each time a trust manager is
+  initialized), and restores them afterwards, which relies on the module's specs not running concurrently in one JVM.
+  `GrpcDsl.channel`'s default `tlsContext` is a private marker compared by identity, so an explicit
+  `PLAINTEXT_CONTEXT` still means plaintext.
+- `ResendWebhookVerificationTests` signs deliveries with the Svix scheme itself (`v1,` and the Base64 HMAC-SHA256 of
+  `id.timestamp.body`, keyed by the Base64 part of `whsec_…`); if a resend-java bump changes `Webhooks.verify`, update
+  that helper. `RecaptchaConfig`'s `recaptchaExpectedHostnames`, `recaptchaMinScore` and `recaptchaExpectedAction`
+  have default bodies, so a strict `mockk<RecaptchaConfig>` used with `validateRecaptcha` must stub them.
+- script-utils-java's `ClosingJavaScriptEngine` copies java-scriptengine 2.0.0's `compile` (to close the file
+  manager it never closes) and calls `JavaCompiledScript`'s package-private constructor by reflection. On a
+  java-scriptengine bump, compare it with upstream's `compile`, rerun `ClosingJavaScriptEngineTests` and
+  `JavaScriptFileDescriptorTests`, and drop the subclass once upstream closes the file manager. Timed-evaluation tests
+  use scripts that sleep for a very long time, so a timeout that doesn't work fails a time bound; never use a busy
+  loop, which ignores interrupts and spins until the test JVM exits.
 - `script-utils-kotlin` runs the Kotlin compiler **in-process** (the JSR-223 engine compiles every
   snippet), so its test task sets `maxHeapSize = "2g"` in the module's own `build.gradle.kts`; nothing
   else sets a test heap, so every other module uses Gradle's 512m default. Leave that setting in place.
@@ -506,7 +568,7 @@ the code review doc.
 
 Codecov (`codecov.yml`):
 
-- It gets the same Kover XML report.
+- It gets the same aggregated Kover XML report, uploaded by `test.yml`'s `codecov` job.
 - Its patch target is 90%.
 - It defines one component per module, so its `component_management` list must be kept in step with
   `settings.gradle.kts` when a module is added or removed.

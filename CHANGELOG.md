@@ -4,9 +4,37 @@ All notable changes to Common Utils are documented in this file.
 
 ## [Unreleased]
 
+The next release is 6.0.0. It fixes every item of the
+[OWASP security audit of 2026-12-04](docs/SECURITY_AUDIT_2026-12-04.md), and three of the fixes change an insecure
+default, which is why the major version moves. It stays binary compatible with 5.5.0: no signature was removed, and
+every changed constructor, `copy` and function keeps a hidden overload, so code compiled against 5.x links and runs,
+with the new defaults.
+
+### Breaking changes
+
+- grpc-utils: `GrpcDsl.channel` without a `tlsContext` uses TLS, verifying the server against the JVM's default trust
+  store, where it used plaintext (SA-029). grpc-java's own builder defaults to TLS, and two all-default services sent
+  their RPCs and `authorization` metadata in cleartext. Such a channel calling a plaintext server now fails with
+  `UNAVAILABLE`; pass `tlsContext = PLAINTEXT_CONTEXT` to keep plaintext. `server()` keeps plaintext as its default.
+- service-utils: an admin or metrics server whose `host` is not set (`AdminConfig`, `MetricsConfig`,
+  `ServletService`, `MetricsService`, `KtorServletService`) listens on `127.0.0.1` instead of every interface
+  (SA-011). Set `host = "0.0.0.0"` where Prometheus or a health checker connects from another host or container.
+- core-utils: `UrlSource`, `GitHubFile`, `GitLabFile` and `AbstractRepo.file` no longer follow HTTP redirects
+  (SA-002). A redirect to another host silently undid any validation of the URL the caller had done. A 3xx now throws
+  `java.net.ProtocolException`, whose message leaves out the URL's user info, query and fragment; pass
+  `followRedirects = true` to follow redirects as before.
+- Source compatibility only:
+  - Kotlin code that passes a service's `initBlock` as a positional argument rather than a trailing lambda no longer
+    compiles, since the new `filters` parameter comes before it. Java code calling a constructor or `copy` that gained
+    a parameter (`AdminConfig`, `MetricsConfig`, `ZipkinConfig` and the three services) now passes every argument, as
+    with `MetricsConfig` in 5.1.0; the old forms stay in the ABI, hidden, for callers compiled against 5.x.
+  - A `RecaptchaConfig` implementation that already declares `recaptchaExpectedHostnames`, `recaptchaMinScore` or
+    `recaptchaExpectedAction` needs `override`, and a strict MockK mock of it passed to `validateRecaptcha` must stub
+    them.
+
 ### Security
 
-Phase 1 of the [OWASP security audit of 2026-12-04](docs/SECURITY_AUDIT_2026-12-04.md). No public API changes.
+Phase 1, which needed no public API change:
 
 - service-utils' admin `/healthcheck`, on `GenericService` and `GenericKtorService`, no longer sends a failing check's
   exception to clients (SA-010). Dropwizard's servlet wrote the exception's class, message, every stack frame and
@@ -41,6 +69,73 @@ Phase 1 of the [OWASP security audit of 2026-12-04](docs/SECURITY_AUDIT_2026-12-
 - The JS test toolchain's `minimatch` pin moves from 11.0.9 to 11.0.10, clearing GHSA-3924-r96c-gp9w (low, a
   proto-key cache bypass) (SA-030). Build only.
 
+Phases 2 to 4, besides the three new defaults above:
+
+- service-utils' admin and metrics servers can require authentication (SA-011). `/threaddump` (every thread's
+  stack), `/healthcheck` and `/metrics` were served to anyone who could reach the port, with no way to add a check.
+  Servlet `Filter`s given in `AdminConfig.filters` or `MetricsConfig.filters` (or a service's `filters`) now run in
+  front of every endpoint, on the Jetty servers and on the Ktor admin server. The README explains what each endpoint
+  reveals and gives a Basic-auth filter, which the tests run against every server. A server bound to a wildcard
+  address logs a WARN when it starts.
+- service-utils' `ZipkinConfig` gains `scheme`, so spans, which often carry URLs, SQL and user ids, can go to an HTTPS
+  collector (SA-013).
+- ktor-server-utils' `HerokuHttpsRedirect` without `host` redirects to the request's host, which Ktor's
+  `XForwardedHeaders` and `ForwardedHeaders` plugins take from the client's `X-Forwarded-Host`, `X-Forwarded-Server` or
+  `Forwarded` header, so a client could pick the redirect's host (SA-007). The docs now say so and recommend always
+  setting `host`, and a new `allowedHosts` setting restricts the hosts redirected to when it isn't set. The plugin's
+  DEBUG and TRACE lines no longer log query strings, which can carry reset or signing tokens (SA-009).
+- core-utils' `UrlSource` (and the repository sources) can bound a fetch: `fetchTimeout` limits the whole fetch, which
+  `readTimeout` only did per read, and `maxBytes` the body, which was read whole (SA-002). Both stay unbounded by
+  default; set them for untrusted URLs.
+- core-utils' `maskUrlCredentials()` also masks `password=` in query parameters and in `;`-separated JDBC properties,
+  and its README no longer claims every connection string is safe to log after it (SA-003).
+- guava-utils' `unzip(maxBytes)` enforces `maxBytes` on input without a gzip header too, as its KDoc promised (SA-015).
+- script-utils-java no longer leaks a file descriptor per classpath jar on each evaluation until GC, which could
+  exhaust the process's descriptors (SA-016).
+- script-utils' pools gain timed evaluation (SA-017). A plain `eval` runs on the caller's thread, so neither
+  `withTimeout` nor cancellation could stop a runaway script, and its instance was lost to the pool. The new timed
+  overloads interrupt it, discard its instance and refill its place. An instance whose reset throws is now closed and
+  replaced rather than handed to the next borrower (SA-020).
+- email-utils' `ResendWebhookMsg.verifyAndDecode` checks a delivery's signature before decoding it, and the README
+  leads with it (SA-022). Its examples acted on unverified payloads, so anyone who knew the endpoint could forge
+  `email.bounced` events.
+- recaptcha-utils can check the reply's hostname, v3 score and action, which Google requires when its domain
+  validation is off (SA-024).
+- grpc-utils logs a WARN for a plaintext Netty channel to a non-loopback host, and for a plaintext Netty server
+  reachable beyond loopback (SA-029).
+- redis-utils' `escapeGlob()` makes a `scanKeys` pattern built from request data match literally, so a user id of `*`
+  can no longer enumerate other users' keys (SA-027).
+- Documentation (SA-004, SA-008, SA-018, SA-019, SA-021, SA-023, SA-025, SA-028): the hash, random and `obfuscate()`
+  helpers say what they are not fit for; the `/whoami` example responds with `text/plain`; the script-utils READMEs
+  say a pool reset does not isolate interpreter or JVM state, that building an expression from user data is code
+  injection, and how to avoid the Kotlin JSR-223 factory's temp-directory race; the email-utils README covers webhook
+  replays and validating `getEmail`; the recaptcha-utils README says when the misconfiguration warning appears; and
+  exposed-utils' raw-SQL helpers warn against user input in their KDoc.
+- Publishing and releasing (SA-031, SA-032, SA-033): the publish recipes run Gradle without a daemon, a Kotlin daemon
+  or heap dumps, so no long-lived process keeps the signing key and Central token; `make release-check` fails while a
+  Dependabot alert is open; and `make release` publishes and tags only the commit `release-check` verified, in a clean
+  tree.
+- CI and the build (SA-035, SA-036): the Codecov upload has a job of its own, so `CODECOV_TOKEN` never reaches the job
+  that runs the build, and only Maven Central may serve the `com.pambrose` convention plugins.
+- A `SECURITY.md` asks for vulnerabilities to be reported through GitHub's private vulnerability reporting (SA-034).
+
+### Added
+
+- core-utils: `fetchTimeout`, `maxBytes` and `followRedirects` on `UrlSource`, `GitHubFile`, `GitLabFile` and
+  `AbstractRepo.file`, and a `UrlSource` constructor taking `java.time.Duration` timeouts.
+- ktor-server-utils: `HerokuHttpsRedirect`'s `allowedHosts`.
+- service-utils: `AdminConfig.filters`, `MetricsConfig.filters`, a `filters` parameter on `ServletService`,
+  `MetricsService` and `KtorServletService`, and `ZipkinConfig.scheme`.
+- script-utils-common: `eval(expr, timeout)` and `blockingEval(expr, timeout)` on the expression-evaluator pools,
+  `eval(timeout) { }` on the script pools, a protected `withInstance(timeout, block)`, `ScriptTimeoutException` (a
+  `ScriptException`), and protected `AbstractEngine(ScriptEngine)` and `AbstractScript(ScriptEngine, Boolean)`
+  constructors.
+- email-utils: `ResendWebhookMsg.verifyAndDecode(rawBody, headers, secret)`, taking Ktor `Headers` or a `Map`.
+- recaptcha-utils: `RecaptchaConfig.recaptchaExpectedHostnames`, `recaptchaMinScore` and `recaptchaExpectedAction`
+  (members with default bodies, off by default), and `RecaptchaService.checkRecaptchaConfig(config)`, which logs the
+  misconfiguration warning at startup.
+- redis-utils: `String.escapeGlob()`.
+
 ### Changed
 
 - service-utils: monitoring that read `error` or the exception's message from `/healthcheck` now has to read the log,
@@ -63,12 +158,43 @@ Phase 1 of the [OWASP security audit of 2026-12-04](docs/SECURITY_AUDIT_2026-12-
   token in double quotes. `JsonDefaults.json` keeps kotlinx's default, so a consumer decoding with it still gets the
   input in its errors.
 - redis-utils: a malformed URL that got the port or protocol message may now get the new one instead.
+- core-utils: with `followRedirects = true`, a redirect between http and https, which `HttpURLConnection` never
+  follows, throws `ProtocolException` instead of returning the redirect page as content. For an HTTP error status,
+  `content` throws a chained copy of the JDK's exception, with the same type and message. `maskUrlCredentials()` scans
+  the string once, where many URLs without credentials made it quadratic.
+- guava-utils: `unzip(maxBytes)` throws `IllegalArgumentException` for input without a gzip header that is larger than
+  `maxBytes`, which it returned whole.
+- ktor-server-utils: `HerokuHttpsRedirect`'s DEBUG and TRACE lines are worded differently, naming the path and the
+  redirect's origin, and `install` throws `IllegalArgumentException` for an `allowedHosts` entry that is not a host
+  name or IP literal.
+- service-utils: a Jetty admin or metrics server whose start fails is stopped, so the filters that started are
+  destroyed. The configs' `equals` and `toString` include `filters` and `scheme`. On the Ktor admin server, filters
+  cover the built-in and `servletInit` servlets but not routes added in `initKtor`, and the servlet bridge's log lines
+  name `FilteredServlet` rather than the servlet's class.
+- script-utils: a pool calls the factory given to `populate` again to replace an instance whose reset threw or whose
+  timed evaluation was abandoned, and a factory failure reaches the borrower who takes the empty place. `isEmpty` is
+  true only while every place is borrowed. `JavaScript` builds its engine directly rather than looking it up by the
+  `"java"` extension, so the deprecated `engine` property returns script-utils-java's subclass, and on a JRE it fails
+  with `ScriptException("No Java compiler is available: run on a JDK")`.
+- recaptcha-utils: a verification that a configured check rejects logs a WARN saying which check failed.
+- grpc-utils: a TLS channel's INFO line reads "using TLS with the JVM default trust store" when no `tlsContext` was
+  given.
 
 ### Build & tooling
 
 - core-utils has its first `jsMain`, `wasmJsMain` and `nativeMain` source sets, holding the `actual`s of an internal
   flag that says whether the platform's regex engine has atomic groups.
-- ktor-server-utils and prometheus-utils use logback-classic in their tests, to assert what is logged.
+- ktor-server-utils and prometheus-utils use logback-classic in their tests, to assert what is logged, and so does
+  grpc-utils. ktor-server-utils also tests with `ktor-server-forwarded-header`.
+- `make publish-snapshot` and `make publish-maven-central` run Gradle with `--no-daemon`, `--no-configuration-cache`,
+  the in-process Kotlin compiler and heap dumps off; `*.hprof` is git-ignored, since a Gradle daemon's working
+  directory is the checkout.
+- `make release-check` fails while any Dependabot alert is open. `make release` records HEAD as `RELEASE_SHA` and
+  passes it to every step; publishing and tagging refuse to run once HEAD has moved off it or the tree is dirty, and
+  `release-tag` tags that commit.
+- `test.yml` saves the aggregated Kover report as the `kover-report` artifact, and a new `codecov` job uploads that one
+  file, where the uploader's search had sent 20 reports per run.
+- `settings.gradle.kts` lets only Maven Central serve the `com.pambrose` plugins (`exclusiveContent`).
 
 ## [5.5.0] - 2026-12-02
 
