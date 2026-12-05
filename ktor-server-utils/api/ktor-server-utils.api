@@ -1,6 +1,7 @@
 public final class com/pambrose/common/features/HerokuHttpsRedirect {
 	public static final field Feature Lcom/pambrose/common/features/HerokuHttpsRedirect$Feature;
 	public fun <init> (Lcom/pambrose/common/features/HerokuHttpsRedirect$Configuration;)V
+	public final fun getAllowedHosts ()Ljava/util/List;
 	public final fun getExcludePredicates ()Ljava/util/List;
 	public final fun getHost ()Ljava/lang/String;
 	public final fun getPermanent ()Z
@@ -12,10 +13,12 @@ public final class com/pambrose/common/features/HerokuHttpsRedirect$Configuratio
 	public final fun exclude (Lkotlin/jvm/functions/Function1;)V
 	public final fun excludePrefix (Ljava/lang/String;)V
 	public final fun excludeSuffix (Ljava/lang/String;)V
+	public final fun getAllowedHosts ()Ljava/util/List;
 	public final fun getExcludePredicates ()Ljava/util/List;
 	public final fun getHost ()Ljava/lang/String;
 	public final fun getPermanentRedirect ()Z
 	public final fun getSslPort ()I
+	public final fun setAllowedHosts (Ljava/util/List;)V
 	public final fun setHost (Ljava/lang/String;)V
 	public final fun setPermanentRedirect (Z)V
 	public final fun setSslPort (I)V

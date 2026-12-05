@@ -2,61 +2,19 @@
 
 package com.pambrose.common.features
 
-import com.pambrose.common.headerValues
-import com.pambrose.common.rawHttpExchange
 import com.pambrose.common.statusCode
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
-import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.install
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.get
-import io.ktor.server.routing.routing
-import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 
-private const val PINNED_HOST = "myapp.herokuapp.com"
-
 class HerokuHttpsRedirectTests : StringSpec() {
-  // Installs the plugin and a route answering "Hello" on every path, and returns a client that does not
-  // follow redirects, so each test sees the plugin's response directly.
-  private fun ApplicationTestBuilder.helloApp(
-    configure: HerokuHttpsRedirect.Configuration.() -> Unit = {},
-  ): HttpClient {
-    install(HerokuHttpsRedirect, configure)
-    routing {
-      get("{...}") {
-        call.respondText("Hello")
-      }
-    }
-    return createClient { followRedirects = false }
-  }
-
-  // Sends `GET [target]` with `X-Forwarded-Proto: http` to a real CIO server over a raw socket and returns the raw
-  // response. Ktor's client normalizes the request target, so it cannot send the non-origin-form targets (or the
-  // malformed Host headers) these tests need.
-  private suspend fun rawRedirect(
-    target: String,
-    hostHeader: String = "myapp.example.com",
-    configure: HerokuHttpsRedirect.Configuration.() -> Unit = {},
-  ): String =
-    rawHttpExchange(
-      "GET $target HTTP/1.1\r\nHost: $hostHeader\r\nX-Forwarded-Proto: http\r\nConnection: close\r\n\r\n",
-    ) {
-      install(HerokuHttpsRedirect, configure)
-      routing { get("{...}") { call.respondText("Hello") } }
-    }
-
-  private val String.location: String?
-    get() = headerValues("Location").firstOrNull()
-
   init {
     forwardedProtoTests()
     configurationTests()

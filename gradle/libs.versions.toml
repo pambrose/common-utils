@@ -175,6 +175,8 @@ kotest-extensions-pitest = { module = "io.kotest:kotest-extensions-pitest", vers
 pitest-command-line = { module = "org.pitest:pitest-command-line", version.ref = "pitest" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
+# XForwardedHeaders and ForwardedHeaders, for ktor-server-utils' tests of the request host they rewrite
+ktor-server-forwarded-header = { module = "io.ktor:ktor-server-forwarded-header", version.ref = "ktor" }
 
 # Build classpath only (see the root build script's buildscript block and toolConstraints)
 freemarker = { module = "org.freemarker:freemarker", version.ref = "freemarker" }

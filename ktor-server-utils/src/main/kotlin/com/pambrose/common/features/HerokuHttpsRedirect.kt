@@ -52,6 +52,10 @@ private val ipv6LiteralRegex = Regex("""\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*]""")
 // whitespace) would either change where the redirect goes or produce a malformed Location.
 private fun isValidRedirectHost(host: String) = hostNameRegex.matches(host) || ipv6LiteralRegex.matches(host)
 
+// The form in which allowedHosts entries and request hosts are compared: host names are case-insensitive, and a
+// trailing dot (a fully qualified name) names the same host.
+private fun String.hostKey() = lowercase().removeSuffix(".")
+
 // A trailing ":port" on a configured host. sslPort is the documented way to set the port, but a configured host has
 // always been placed in the URL as given, so "myapp.com:8443" redirected to https://myapp.com:8443 and still does.
 private val portSuffixRegex = Regex(""":([0-9]{1,5})$""")
@@ -82,8 +86,9 @@ private fun redirectPathAndQuery(target: String): String? {
 // The path excludePrefix and excludeSuffix match: that of the path and query the redirect keeps. CIO leaves an
 // absolute-form target's scheme and authority in call.request.path(), so this makes such a target excluded exactly
 // when its origin-form equivalent is. Any other target (which gets 400 unless excluded) is matched on
-// call.request.path(), as before.
-private fun ApplicationCall.exclusionPath(): String =
+// call.request.path(), as before. The logs name this path too, and never the query string, which can carry tokens
+// (password-reset or signed links), or an absolute-form target's authority, which can carry userinfo.
+private fun ApplicationCall.targetPath(): String =
   redirectPathAndQuery(request.uri)?.substringBefore('?') ?: request.path()
 
 /**
@@ -92,21 +97,26 @@ private fun ApplicationCall.exclusionPath(): String =
  * A request whose `x-forwarded-proto` header is `http`, and that no exclusion predicate matches, is redirected to the
  * same path and query string, byte for byte, on `https://` [host]. The request gets `400 Bad Request` instead when
  * its target is neither origin-form (`/path?query`) nor an absolute-form `http://` or `https://` URI (whose path and
- * query alone are kept), or when [host] is not set and the request's host is not a valid host name or IP literal.
+ * query alone are kept), or when [host] is not set and the request's host is not a valid host name or IP literal, or
+ * is not one of the [allowedHosts] when that list is not empty.
  *
- * Set [host] explicitly unless an upstream router (such as Heroku's) only forwards requests addressed to your
- * application's own domains. Otherwise the redirect goes to whatever host the client names in its `Host` header.
+ * Always set [host]. Without it, the redirect goes to the request's host, `call.request.origin.serverHost`, which the
+ * client chooses: it is the `Host` header, or, when Ktor's `XForwardedHeaders` or `ForwardedHeaders` plugin is
+ * installed, the `X-Forwarded-Host` (or `X-Forwarded-Server`) or `Forwarded: host=` value, which a router that routes
+ * on `Host`, such as Heroku's, does not check. An application that serves several domains and so cannot set [host]
+ * should list them in [Configuration.allowedHosts].
  *
  * @throws IllegalArgumentException if the configured [host] is not an ASCII host name, an IPv4 address or a
- *   bracketed IPv6 literal, optionally followed by a `:port` from 1 to 65535
+ *   bracketed IPv6 literal, optionally followed by a `:port` from 1 to 65535, or if an [allowedHosts] entry is not
+ *   an ASCII host name, an IPv4 address or a bracketed IPv6 literal
  */
 class HerokuHttpsRedirect(
   config: Configuration,
 ) {
   /**
-   * HTTPS host to redirect to, or `null` to keep the host of the incoming request (which, without an upstream router
-   * that checks it, is whatever the client sent in its `Host` header). Set the port with [redirectPort] (configured
-   * as [Configuration.sslPort]); a `:port` given in the host is still accepted for compatibility.
+   * HTTPS host to redirect to, or `null` to keep the host of the incoming request, which the client chooses (see the
+   * class documentation and [allowedHosts]). Set the port with [redirectPort] (configured as [Configuration.sslPort]);
+   * a `:port` given in the host is still accepted for compatibility.
    */
   val host: String? = config.host
 
@@ -115,6 +125,20 @@ class HerokuHttpsRedirect(
       "Invalid HerokuHttpsRedirect host \"$host\": expected an ASCII host name, an IPv4 address or a bracketed IPv6 " +
         "literal, optionally followed by a port from 1 to 65535, with no scheme, userinfo or path " +
         "(sslPort is the way to set the port)"
+    }
+  }
+
+  /**
+   * The hosts a request may be redirected to when [host] is not set, as configured with
+   * [Configuration.allowedHosts]. Empty, the default, allows any valid request host. Ignored when [host] is set.
+   */
+  val allowedHosts: List<String> = config.allowedHosts.toList()
+
+  init {
+    val invalid = allowedHosts.filterNot(::isValidRedirectHost)
+    require(invalid.isEmpty()) {
+      "Invalid HerokuHttpsRedirect allowedHosts ${invalid.joinToString { "\"$it\"" }}: expected ASCII host names, " +
+        "IPv4 addresses or bracketed IPv6 literals, with no scheme, userinfo, port or path"
     }
   }
 
@@ -142,10 +166,20 @@ class HerokuHttpsRedirect(
      * HTTPS host to redirect to: an ASCII host name, an IPv4 address or a bracketed IPv6 literal. Set the port with
      * [sslPort]; a `:port` (1 to 65535) appended to the host is still accepted for compatibility, and is then used as
      * given, so leave [sslPort] at its default when doing that. Defaults to `null`, which keeps the host of the
-     * incoming request, taken from the client's `Host` header. Set it explicitly unless an upstream router only
-     * forwards requests addressed to your application's own domains.
+     * incoming request, `call.request.origin.serverHost`: the client's `Host` header, or its `X-Forwarded-Host`,
+     * `X-Forwarded-Server` or `Forwarded: host=` value when Ktor's `XForwardedHeaders` or `ForwardedHeaders` plugin
+     * is installed. A router that routes on `Host`, such as Heroku's, does not check those headers, so always set
+     * it, or, for an application that serves several domains, set [allowedHosts].
      */
     var host: String? = null
+
+    /**
+     * The hosts a request may be redirected to when [host] is not set: ASCII host names, IPv4 addresses or bracketed
+     * IPv6 literals, with no port. A request whose host (compared case-insensitively, ignoring a trailing dot) is
+     * not listed gets `400 Bad Request`; one that is listed is redirected to its own host. Defaults to empty, which
+     * allows any valid request host. Ignored when [host] is set.
+     */
+    var allowedHosts: List<String> = []
 
     /**
      * HTTPS port (443 by default) to redirect to
@@ -170,7 +204,7 @@ class HerokuHttpsRedirect(
      */
     fun excludePrefix(pathPrefix: String) {
       exclude { call ->
-        call.exclusionPath().startsWith(pathPrefix)
+        call.targetPath().startsWith(pathPrefix)
       }
     }
 
@@ -181,7 +215,7 @@ class HerokuHttpsRedirect(
      */
     fun excludeSuffix(pathSuffix: String) {
       exclude { call ->
-        call.exclusionPath().endsWith(pathSuffix)
+        call.targetPath().endsWith(pathSuffix)
       }
     }
 
@@ -209,7 +243,8 @@ class HerokuHttpsRedirect(
      * @param configure a configuration block for [Configuration]
      * @return the configured [HerokuHttpsRedirect] instance
      * @throws IllegalArgumentException if the configured host is not an ASCII host name, an IPv4 address or a
-     *   bracketed IPv6 literal, optionally followed by a `:port` from 1 to 65535
+     *   bracketed IPv6 literal, optionally followed by a `:port` from 1 to 65535, or if an allowedHosts entry is not
+     *   an ASCII host name, an IPv4 address or a bracketed IPv6 literal
      */
     override fun install(
       pipeline: ApplicationCallPipeline,
@@ -222,32 +257,46 @@ class HerokuHttpsRedirect(
         if (scheme == "http" &&
           feature.excludePredicates.none { predicate: CallPredicate -> predicate(call) }
         ) {
-          // A configured host was validated when the plugin was created; the request's comes from the client.
-          val host = feature.host ?: call.request.origin.serverHost.takeIf(::isValidRedirectHost)
-          // Append the raw request target rather than rebuilding it from the decoded, case-insensitive query
-          // parameters, which reorders them and changes their case and encoding (breaking signed URLs).
-          val pathAndQuery = redirectPathAndQuery(call.request.uri)
-          if (host == null || pathAndQuery == null) {
-            logger.debug {
-              """Not redirecting a request with host "${call.request.origin.serverHost}" and target """ +
-                """"${call.request.uri}": responding 400"""
-            }
-            call.respond(HttpStatusCode.BadRequest)
-          } else {
-            val origin =
-              URLBuilder(protocol = URLProtocol.HTTPS, host = host, port = feature.redirectPort)
-                .buildString()
-                .removeSuffix("/")
-            val redirectUrl = origin + pathAndQuery
-            logger.debug { "Redirecting to: $redirectUrl" }
-            call.respondRedirect(redirectUrl, feature.permanent)
-          }
+          feature.redirect(call)
           finish()
         } else {
-          logger.trace { "Not redirecting: $scheme://${call.request.origin.serverHost}${call.request.origin.uri}" }
+          logger.trace { """Not redirecting a request with x-forwarded-proto "$scheme" for "${call.targetPath()}"""" }
         }
       }
       return feature
+    }
+  }
+
+  // allowedHosts in the form request hosts are compared in.
+  private val allowedHostKeys: Set<String> = allowedHosts.mapTo(HashSet()) { it.hostKey() }
+
+  // The host to redirect to: the configured one, or the request's own when it is a valid host that allowedHosts,
+  // when set, lists. The request's host comes from the client (see the class documentation).
+  private fun redirectHost(call: ApplicationCall): String? =
+    host ?: call.request.origin.serverHost.takeIf { requestHost ->
+      isValidRedirectHost(requestHost) && (allowedHostKeys.isEmpty() || requestHost.hostKey() in allowedHostKeys)
+    }
+
+  // Redirects [call], a plain-HTTP request that no exclusion matches, to HTTPS, or answers 400 when the redirect
+  // would not keep its path or would not go to a valid, allowed host.
+  private suspend fun redirect(call: ApplicationCall) {
+    val redirectHost = redirectHost(call)
+    // Append the raw request target rather than rebuilding it from the decoded, case-insensitive query
+    // parameters, which reorders them and changes their case and encoding (breaking signed URLs).
+    val pathAndQuery = redirectPathAndQuery(call.request.uri)
+    if (redirectHost == null || pathAndQuery == null) {
+      logger.debug {
+        """Not redirecting a request with host "${call.request.origin.serverHost}" for "${call.targetPath()}": """ +
+          "responding 400"
+      }
+      call.respond(HttpStatusCode.BadRequest)
+    } else {
+      val origin =
+        URLBuilder(protocol = URLProtocol.HTTPS, host = redirectHost, port = redirectPort)
+          .buildString()
+          .removeSuffix("/")
+      logger.debug { """Redirecting "${pathAndQuery.substringBefore('?')}" to $origin""" }
+      call.respondRedirect(origin + pathAndQuery, permanent)
     }
   }
 }

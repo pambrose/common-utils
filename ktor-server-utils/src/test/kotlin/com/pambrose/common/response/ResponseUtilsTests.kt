@@ -21,11 +21,14 @@ package com.pambrose.common.response
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.RequestConnectionPoint
+import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
+import io.ktor.server.plugins.origin
 import io.ktor.server.routing.get
 import io.ktor.server.testing.testApplication
 import io.mockk.every
@@ -212,6 +215,26 @@ class ResponseUtilsTests : StringSpec() {
       every { cp.serverHost } returns "example.com"
       every { cp.serverPort } returns 8443
       cp.uriPrefix shouldBe "https://example.com:8443"
+    }
+
+    // SA-008: with XForwardedHeaders installed, the request origin's scheme, host and port come from the client's
+    // X-Forwarded-* headers. The README's /whoami example therefore serves the prefix as plain text, not HTML.
+    "uriPrefix of the request origin holds what the client sends, which the README example serves as plain text" {
+      testApplication {
+        install(XForwardedHeaders)
+        routing {
+          get("/whoami") {
+            call.respondWith(ContentType.Text.Plain) { call.request.origin.uriPrefix }
+          }
+        }
+        client.get("/whoami") {
+          header(HttpHeaders.XForwardedProto, "https")
+          header(HttpHeaders.XForwardedHost, "<img src=x onerror=alert(1)>")
+        }.apply {
+          bodyAsText() shouldBe "https://<img src=x onerror=alert(1)>:443"
+          ContentType.parse(headers[HttpHeaders.ContentType]!!).match(ContentType.Text.Plain) shouldBe true
+        }
+      }
     }
   }
 }
