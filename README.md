@@ -196,9 +196,10 @@ Service lifecycle and configuration management.
 - Admin interface configuration
 - Metrics service serving a Prometheus registry (text format or OpenMetrics)
 - Opt-in JVM and process metrics, including buffer pool, JIT compilation and native memory
-- Admin and metrics servers that can bind to a single interface
+- Admin and metrics servers that bind loopback unless told otherwise, and take servlet filters, such as one that
+  requires authentication
 - Servlet service management
-- Zipkin reporting service
+- Zipkin reporting service, over HTTP or HTTPS
 
 ## Installation
 

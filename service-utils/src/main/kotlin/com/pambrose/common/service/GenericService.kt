@@ -32,6 +32,10 @@ import io.github.oshai.kotlinlogging.KotlinLogging
  *
  * Subclasses should call [initServletService] during initialization to set up the service infrastructure.
  *
+ * The admin endpoints are served without authentication unless [AdminConfig.filters] add it, and the admin server
+ * binds only loopback unless [AdminConfig.host] names another interface. [MetricsConfig.filters] and
+ * [MetricsConfig.host] do the same for the metrics server.
+ *
  * The health check endpoint reports a check that fails with an exception as unhealthy with the message
  * `check failed` and no `error` object: the exception's class, message and stack trace are logged instead of being
  * sent to unauthenticated clients. A subclass that wants Dropwizard's full output registers
@@ -89,7 +93,7 @@ abstract class GenericService<T> protected constructor(
         }
 
       servletService =
-        ServletService(adminConfig.port, servletGroup, adminConfig.host) {
+        ServletService(adminConfig.port, servletGroup, adminConfig.host, adminConfig.filters) {
           addService(this)
         }
     } else {

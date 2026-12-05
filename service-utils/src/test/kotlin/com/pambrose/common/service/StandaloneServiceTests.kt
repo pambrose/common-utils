@@ -26,6 +26,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.prometheus.metrics.model.registry.PrometheusRegistry
 import jakarta.servlet.http.HttpServlet
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -46,6 +47,7 @@ class StandaloneServiceTests : StringSpec() {
   init {
     servingTests()
     bindingTests()
+    legacySignatureTests()
   }
 
   private fun servingTests() {
@@ -133,9 +135,45 @@ class StandaloneServiceTests : StringSpec() {
       services.forEach { service ->
         service.boundPort shouldBe 0
         service.whileRunning { service.boundPort shouldBeGreaterThan 0 }
-        // shouldBeReleased rejects port 0, so this also shows the port survived the stop.
-        shouldBeReleased(service.boundPort, host = null)
+        // shouldBeReleased rejects port 0, so this also shows the port survived the stop. With no host, each server
+        // bound LOOPBACK, which shouldBeReleased checks by default.
+        shouldBeReleased(service.boundPort)
       }
+    }
+  }
+
+  private fun legacySignatureTests() {
+    // Callers compiled against 5.x link against the constructors that predate filters, and against their $default
+    // bridges, which build a server with no filters.
+    "the pre-filters constructors of each server still link, run the init block and serve" {
+      val int = Int::class.javaPrimitiveType
+      val string = String::class.java
+      val function1 = Function1::class.java
+      val marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
+      val registry = PrometheusRegistry::class.java
+      val initRuns = AtomicInt(0)
+      val init: (Any) -> Unit = { initRuns.incrementAndFetch() }
+      val servlet = ServletService::class.java
+      val metrics = MetricsService::class.java
+      val ktor = KtorServletService::class.java
+      val services =
+        listOf(
+          servlet.getConstructor(int, ServletGroup::class.java, string, function1)
+            .newInstance(0, ServletGroup(), LOOPBACK, init),
+          metrics.getConstructor(int, string, string, registry, function1)
+            .newInstance(0, "metrics", LOOPBACK, PrometheusRegistry(), init),
+          ktor.getConstructor(int, HttpServletGroup::class.java, function1, string, function1)
+            .newInstance(0, HttpServletGroup(), { _: Any -> }, LOOPBACK, init),
+          // Every optional argument defaulted, the host included.
+          servlet.getConstructor(int, ServletGroup::class.java, string, function1, int, marker)
+            .newInstance(0, ServletGroup(), null, null, 0b1100, null),
+          metrics.getConstructor(int, string, string, registry, function1, int, marker)
+            .newInstance(0, "metrics", null, null, null, 0b1_1100, null),
+          ktor.getConstructor(int, HttpServletGroup::class.java, function1, string, function1, int, marker)
+            .newInstance(0, HttpServletGroup(), null, null, null, 0b1_1100, null),
+        )
+      initRuns.load() shouldBe 3
+      services.forEach { service -> service.whileRunning { service.boundPort shouldBeGreaterThan 0 } }
     }
   }
 }

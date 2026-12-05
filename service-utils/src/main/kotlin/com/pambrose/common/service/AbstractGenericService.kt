@@ -157,7 +157,10 @@ abstract class AbstractGenericService<T> protected constructor(
       logger.debug { "Enabling Dropwizard metrics" }
 
       logger.debug { "Enabling JMX metrics" }
-      metricsService = MetricsService(metricsConfig.port, metricsConfig.path, metricsConfig.host) { addService(this) }
+      metricsService =
+        MetricsService(metricsConfig.port, metricsConfig.path, metricsConfig.host, filters = metricsConfig.filters) {
+          addService(this)
+        }
       SystemMetrics.initialize(
         enableStandardExports = metricsConfig.standardExportsEnabled,
         enableMemoryPoolsExports = metricsConfig.memoryPoolsExportsEnabled,
@@ -175,9 +178,8 @@ abstract class AbstractGenericService<T> protected constructor(
     }
 
     if (isZipkinEnabled) {
-      val url = "http://${zipkinConfig.hostname}:${zipkinConfig.port}/${zipkinConfig.path.removePrefix("/")}"
       zipkinReporterService =
-        ZipkinReporterService(url, zipkinConfig.serviceName) { addService(this) }
+        ZipkinReporterService(zipkinConfig.collectorUrl, zipkinConfig.serviceName) { addService(this) }
     } else {
       logger.debug { "Zipkin reporter service disabled" }
     }

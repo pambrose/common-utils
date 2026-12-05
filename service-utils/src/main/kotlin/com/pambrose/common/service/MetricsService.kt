@@ -26,6 +26,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.prometheus.metrics.exporter.servlet.jakarta.PrometheusMetricsServlet
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import jakarta.servlet.Filter
 import org.eclipse.jetty.ee11.servlet.ServletHolder
 
 /**
@@ -40,10 +41,18 @@ import org.eclipse.jetty.ee11.servlet.ServletHolder
  * `text/plain; version=0.0.4`), and a scrape sending `Accept: application/openmetrics-text; version=1.0.0` gets the
  * OpenMetrics text format instead.
  *
+ * The metrics are served without authentication unless [filters] add it: every request, including one for a path
+ * other than [path], passes through the filters in list order first, and a filter can answer it itself, for example
+ * with a `401`. Jetty initializes the filters when the server starts, and a filter that fails to initialize fails the
+ * start; it destroys them when the server stops. Starting a server that binds every interface (a [host] such as
+ * `"0.0.0.0"` or `"::"`) logs a WARN.
+ *
  * @param port The HTTP port for the metrics endpoint.
  * @param path The URL path for the Prometheus metrics servlet, with or without a leading slash.
- * @param host The interface to bind to, or `null` to bind every interface.
+ * @param host The interface to bind to. The default, `null`, binds `127.0.0.1`, so only local clients can connect; use
+ *   `"0.0.0.0"` to accept connections on every interface, such as scrapes from another host or container.
  * @param registry The [PrometheusRegistry] to serve. Defaults to [PrometheusRegistry.defaultRegistry].
+ * @param filters The servlet filters every request passes through, in order, before it reaches the metrics servlet.
  * @param initBlock An optional initialization block invoked after the service listener is registered.
  */
 class MetricsService(
@@ -51,10 +60,13 @@ class MetricsService(
   private val path: String,
   host: String? = null,
   registry: PrometheusRegistry = PrometheusRegistry.defaultRegistry,
+  private val filters: List<Filter> = [],
   initBlock: (MetricsService.() -> Unit) = {},
 ) : GenericIdleService() {
+  private val bindAddress = bindHost(host)
+
   private val server =
-    jettyServer(host, port) {
+    jettyServer(bindAddress, port, filters) {
       addServlet(ServletHolder(PrometheusMetricsServlet(registry)), path.ensureLeadingSlash())
     }
 
@@ -85,11 +97,21 @@ class MetricsService(
     port: Int,
     path: String,
     initBlock: MetricsService.() -> Unit,
-  ) : this(port, path, null, PrometheusRegistry.defaultRegistry, initBlock)
+  ) : this(port, path, null, PrometheusRegistry.defaultRegistry, [], initBlock)
+
+  @Deprecated("Binary compatibility with the constructor that predates filters", level = DeprecationLevel.HIDDEN)
+  constructor(
+    port: Int,
+    path: String,
+    host: String? = null,
+    registry: PrometheusRegistry = PrometheusRegistry.defaultRegistry,
+    initBlock: (MetricsService.() -> Unit) = {},
+  ) : this(port, path, host, registry, [], initBlock)
 
   override fun startUp() {
-    server.start()
+    server.startOrStop()
     boundPort = server.localPort
+    logger.warnIfEveryInterface(this, bindAddress, boundPort, filters)
   }
 
   override fun shutDown() = server.stop()
