@@ -1,14 +1,10 @@
 public abstract class com/pambrose/common/script/AbstractEngine : java/io/Closeable {
-	public static final field Companion Lcom/pambrose/common/script/AbstractEngine$Companion;
 	public fun <init> (Ljava/lang/String;)V
 	protected fun <init> (Ljavax/script/ScriptEngine;)V
 	protected fun checkCode (Ljava/lang/String;)V
 	public fun close ()V
 	public final fun getEngine ()Ljavax/script/ScriptEngine;
 	protected final fun getScriptEngine ()Ljavax/script/ScriptEngine;
-}
-
-public final class com/pambrose/common/script/AbstractEngine$Companion {
 }
 
 public abstract class com/pambrose/common/script/AbstractEnginePool : java/io/Closeable {

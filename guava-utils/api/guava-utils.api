@@ -105,8 +105,7 @@ public abstract class com/pambrose/common/concurrent/GenericMonitor {
 }
 
 public final class com/pambrose/common/concurrent/GenericServiceListenerKt {
-	public static final synthetic fun genericServiceListener (Lcom/google/common/util/concurrent/Service;Lio/github/oshai/kotlinlogging/KLogger;)Lcom/google/common/util/concurrent/Service$Listener;
-	public static final fun genericServiceListener (Lcom/google/common/util/concurrent/Service;Lio/github/oshai/kotlinlogging/KLogger;)Lcom/pambrose/common/dsl/GuavaDsl$ServiceListenerHelper;
+	public static final fun genericServiceListener (Lcom/google/common/util/concurrent/Service;Lio/github/oshai/kotlinlogging/KLogger;)Lcom/google/common/util/concurrent/Service$Listener;
 }
 
 public abstract class com/pambrose/common/concurrent/GenericValueWaiter {
@@ -117,15 +116,11 @@ public abstract class com/pambrose/common/concurrent/GenericValueWaiter {
 }
 
 public final class com/pambrose/common/concurrent/VerboseCountDownLatch : java/util/concurrent/CountDownLatch {
-	public static final field Companion Lcom/pambrose/common/concurrent/VerboseCountDownLatch$Companion;
 	public fun <init> (I)V
 	public final fun await (Ljava/time/Duration;Ljava/lang/String;)V
 	public final fun await (Ljava/time/Duration;Lkotlin/jvm/functions/Function0;)V
 	public final fun await-VtjQ1oo (JLjava/lang/String;)V
 	public final fun await-VtjQ1oo (JLkotlin/jvm/functions/Function0;)V
-}
-
-public final class com/pambrose/common/concurrent/VerboseCountDownLatch$Companion {
 }
 
 public final class com/pambrose/common/dsl/GuavaDsl {

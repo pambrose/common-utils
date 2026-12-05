@@ -20,7 +20,6 @@ package com.pambrose.common.concurrent
 
 import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.Service
-import com.pambrose.common.dsl.GuavaDsl
 import io.github.oshai.kotlinlogging.KLogger
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
@@ -205,15 +204,14 @@ class GenericServicesTests : StringSpec() {
       Service::genericServiceListener.returnType.classifier shouldBe Service.Listener::class
     }
 
-    // Code compiled against 5.3 links to the method returning ServiceListenerHelper, so it stays until 6.0.0. The
-    // Service.Listener method Kotlin resolves to must be synthetic, or Java would see two methods it cannot tell apart.
-    "the 5.3 genericServiceListener method is kept, and is the only one Java sees" {
+    // Since 6.0.0, Java sees the Service.Listener method too: the 5.3 one, which returned ServiceListenerHelper, is gone.
+    "Java sees one genericServiceListener method, declared to return Service.Listener" {
       val javaVisible =
         Class
           .forName("com.pambrose.common.concurrent.GenericServiceListenerKt")
           .declaredMethods
           .filter { it.name == "genericServiceListener" && !it.isSynthetic }
-      javaVisible.map { it.returnType } shouldBe [GuavaDsl.ServiceListenerHelper::class.java]
+      javaVisible.map { it.returnType } shouldBe [Service.Listener::class.java]
       val method = javaVisible.single()
       Modifier.isPublic(method.modifiers) shouldBe true
       Modifier.isStatic(method.modifiers) shouldBe true

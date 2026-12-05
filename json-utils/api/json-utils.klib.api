@@ -22,11 +22,6 @@ final object com.pambrose.common.json/JsonDefaults { // com.pambrose.common.json
         final fun <get-json>(): kotlinx.serialization.json/Json // com.pambrose.common.json/JsonDefaults.json.<get-json>|<get-json>(){}[0]
 }
 
-final object com.pambrose.common.json/JsonElementUtils { // com.pambrose.common.json/JsonElementUtils|null[0]
-    final val logger // com.pambrose.common.json/JsonElementUtils.logger|{}logger[0]
-        final fun <get-logger>(): io.github.oshai.kotlinlogging/KLogger // com.pambrose.common.json/JsonElementUtils.logger.<get-logger>|<get-logger>(){}[0]
-}
-
 final val com.pambrose.common.json/booleanValue // com.pambrose.common.json/booleanValue|@kotlinx.serialization.json.JsonElement{}booleanValue[0]
     final fun (kotlinx.serialization.json/JsonElement).<get-booleanValue>(): kotlin/Boolean // com.pambrose.common.json/booleanValue.<get-booleanValue>|<get-booleanValue>@kotlinx.serialization.json.JsonElement(){}[0]
 final val com.pambrose.common.json/doubleValue // com.pambrose.common.json/doubleValue|@kotlinx.serialization.json.JsonElement{}doubleValue[0]

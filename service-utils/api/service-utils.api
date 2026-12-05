@@ -96,16 +96,12 @@ public final class com/pambrose/common/service/HttpServletGroup {
 }
 
 public final class com/pambrose/common/service/KtorServletService : com/pambrose/common/concurrent/GenericIdleService {
-	public static final field Companion Lcom/pambrose/common/service/KtorServletService$Companion;
 	public fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/HttpServletGroup;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/pambrose/common/service/KtorServletService$Companion {
 }
 
 public final class com/pambrose/common/service/MetricsConfig {
@@ -156,7 +152,6 @@ public final class com/pambrose/common/service/MetricsConfig {
 }
 
 public final class com/pambrose/common/service/MetricsService : com/pambrose/common/concurrent/GenericIdleService {
-	public static final field Companion Lcom/pambrose/common/service/MetricsService$Companion;
 	public fun <init> (ILjava/lang/String;Ljava/lang/String;Lio/prometheus/metrics/model/registry/PrometheusRegistry;Ljava/util/List;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (ILjava/lang/String;Ljava/lang/String;Lio/prometheus/metrics/model/registry/PrometheusRegistry;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (ILjava/lang/String;Ljava/lang/String;Lio/prometheus/metrics/model/registry/PrometheusRegistry;Lkotlin/jvm/functions/Function1;)V
@@ -166,25 +161,18 @@ public final class com/pambrose/common/service/MetricsService : com/pambrose/com
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/pambrose/common/service/MetricsService$Companion {
-}
-
 public final class com/pambrose/common/service/ServletGroup {
 	public fun <init> ()V
 	public final fun addServlet (Ljava/lang/String;Ljakarta/servlet/Servlet;)V
 }
 
 public final class com/pambrose/common/service/ServletService : com/pambrose/common/concurrent/GenericIdleService {
-	public static final field Companion Lcom/pambrose/common/service/ServletService$Companion;
 	public fun <init> (ILcom/pambrose/common/service/ServletGroup;Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/ServletGroup;Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/ServletGroup;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/ServletGroup;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (ILcom/pambrose/common/service/ServletGroup;Lkotlin/jvm/functions/Function1;)V
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/pambrose/common/service/ServletService$Companion {
 }
 
 public final class com/pambrose/common/service/ZipkinConfig {
@@ -213,7 +201,6 @@ public final class com/pambrose/common/service/ZipkinConfig {
 }
 
 public final class com/pambrose/common/service/ZipkinReporterService : com/pambrose/common/concurrent/GenericIdleService {
-	public static final field Companion Lcom/pambrose/common/service/ZipkinReporterService$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
@@ -221,8 +208,5 @@ public final class com/pambrose/common/service/ZipkinReporterService : com/pambr
 	public final fun newTracing (Ljava/lang/String;)Lbrave/Tracing;
 	public static synthetic fun newTracing$default (Lcom/pambrose/common/service/ZipkinReporterService;Ljava/lang/String;ILjava/lang/Object;)Lbrave/Tracing;
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/pambrose/common/service/ZipkinReporterService$Companion {
 }
 
