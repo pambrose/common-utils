@@ -52,6 +52,7 @@ class AbstractEnginePoolTests : StringSpec() {
     resetTests()
     closeTests()
     closeFailureTests()
+    resetFailureTests()
     borrowTests()
   }
 
@@ -206,21 +207,69 @@ class AbstractEnginePoolTests : StringSpec() {
     }
   }
 
-  private fun borrowTests() {
-    "an instance whose reset throws is still returned to the pool" {
+  private fun resetFailureTests() {
+    // SA-020: the instance used to go back into the pool, handing its next borrower whatever the failed reset left,
+    // such as the previous borrower's variables.
+    "an instance whose reset throws is closed and replaced instead of returned to the pool" {
       withTimeout(TIMEOUT) {
         val pool = FakeEvaluatorPool(size = 1)
         pool.onReset = { throw IllegalStateException("reset failed") }
         shouldThrow<IllegalStateException> { pool.eval("true") }.message shouldBe "reset failed"
+        pool.created.single().closed shouldBe true
 
-        // A size-1 pool that lost its instance would suspend here until the timeout.
+        // A size-1 pool that lost its only place would suspend here until the timeout.
         pool.onReset = {}
-        pool.eval("true") shouldBe true
-        pool.created.single().closed shouldBe false
         pool.isEmpty shouldBe false
+        pool.eval("true") shouldBe true
+        pool.created.size shouldBe 2
+        pool.created[1].closed shouldBe false
+        pool.borrow { it.index } shouldBe 1
       }
     }
 
+    "a failure to close an instance whose reset threw is attached to the reset failure" {
+      withTimeout(TIMEOUT) {
+        val pool = FakeEvaluatorPool(size = 1, failClose = true)
+        pool.onReset = { throw IllegalStateException("reset failed") }
+        val thrown = shouldThrow<IllegalStateException> { pool.eval("true") }
+        thrown.suppressed.map { it.message } shouldBe ["cannot close evaluator 0"]
+        pool.onReset = {}
+        pool.borrow { it.index } shouldBe 1
+      }
+    }
+
+    // A size-1 pool whose replacement could not be created used to have nothing left to lend, and waited forever.
+    "a borrower gets the failure to create a replacement, and the next borrower tries again" {
+      withTimeout(TIMEOUT) {
+        val pool = FakeEvaluatorPool(size = 1)
+        pool.onReset = { throw IllegalStateException("reset failed") }
+        shouldThrow<IllegalStateException> { pool.eval("true") }
+        pool.onReset = {}
+
+        pool.failCreate = true
+        shouldThrow<IllegalStateException> { pool.eval("true") }.message shouldBe "cannot create evaluator 1"
+        shouldThrow<IllegalStateException> { pool.eval("true") }.message shouldBe "cannot create evaluator 1"
+
+        pool.failCreate = false
+        pool.eval("true") shouldBe true
+        pool.created.size shouldBe 2
+      }
+    }
+
+    "closing a pool with a discarded instance closes the instances it still holds" {
+      withTimeout(TIMEOUT) {
+        val pool = FakeEvaluatorPool(size = 2)
+        pool.onReset = { throw IllegalStateException("reset failed") }
+        shouldThrow<IllegalStateException> { pool.eval("true") }
+        pool.close()
+        pool.created.map { it.closed } shouldBe [true, true]
+        pool.created.size shouldBe 2
+        shouldThrow<ClosedReceiveChannelException> { pool.eval("true") }
+      }
+    }
+  }
+
+  private fun borrowTests() {
     "an instance is reset and returned when the borrower's block throws" {
       withTimeout(TIMEOUT) {
         val pool = FakeEvaluatorPool(size = 1)

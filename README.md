@@ -142,7 +142,7 @@ Redis client utilities and extensions.
 Common base classes and interfaces for scripting engines.
 
 - Abstract engine implementations
-- Script pool management
+- Script pool management, with timed evaluations that interrupt a runaway script
 - Expression evaluator frameworks
 
 #### [**script-utils-java**](script-utils-java/README.md)

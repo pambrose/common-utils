@@ -200,8 +200,8 @@ class FakeEvaluator(
 
 /**
  * A pool of [FakeEvaluator]s that records each one it creates in [created]. Creating the one at index [failAt] throws,
- * and closing any of them throws when [failClose] is set. [onReset] runs before the usual reset, and [borrow] exposes
- * the pool's `withInstance`.
+ * as does creating any while [failCreate] is set, and closing any of them throws when [failClose] is set. [onReset]
+ * runs before the usual reset, and [borrow] exposes the pool's `withInstance`.
  */
 class FakeEvaluatorPool(
   size: Int,
@@ -213,9 +213,12 @@ class FakeEvaluatorPool(
   @Volatile
   var onReset: (FakeEvaluator) -> Unit = {}
 
+  @Volatile
+  var failCreate = false
+
   init {
     populate {
-      check(created.size != failAt) { "cannot create evaluator $failAt" }
+      check(!failCreate && created.size != failAt) { "cannot create evaluator ${created.size}" }
       FakeEvaluator(created.size, failClose).also { created += it }
     }
   }

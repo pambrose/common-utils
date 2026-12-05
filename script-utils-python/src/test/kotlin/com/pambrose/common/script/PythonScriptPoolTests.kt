@@ -98,6 +98,24 @@ class PythonScriptPoolTests : StringSpec() {
         }
       }
     }
+
+    // SA-018: a reset swaps the script context, which holds the variables; the interpreter's own state, such as its
+    // loaded modules, stays. The README says so rather than promising full isolation.
+    "python script pool resets do not clear module state, which carries over to the next borrower" {
+      withTimeout(TIMEOUT_MS.milliseconds) {
+        PythonScriptPool(size = 1, nullGlobalContext = false).use { pool ->
+          pool.eval {
+            add("secret", "s3cret")
+            eval("import string\nstring.cached_key = secret")
+          }
+
+          pool.eval {
+            shouldThrow<ScriptException> { eval("secret") }
+            eval("__import__('string').cached_key")
+          } shouldBe "s3cret"
+        }
+      }
+    }
   }
 
   private fun lifecycleTests() {

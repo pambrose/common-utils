@@ -22,6 +22,7 @@ import com.pambrose.common.util.pluralize
 import com.pambrose.common.util.toDoubleQuoted
 import com.pambrose.common.util.typeParameterCount
 import java.lang.reflect.Modifier
+import javax.script.ScriptEngine
 import javax.script.ScriptException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.reflect.KClass
@@ -39,15 +40,9 @@ import kotlin.reflect.KVisibility
  * Subclasses call [prepare] at the start of every evaluation, which checks the code and binds the variables added since
  * the last evaluation. Variables can therefore be added at any time. Adding variables, resetting, and evaluating are
  * synchronized on the instance.
- *
- * @param extension the file extension used to look up the script engine (e.g., `"kts"`, `"py"`, `"java"`)
- * @param nullGlobalContext if `true`, sets the global scope bindings to `null` on initialization
  */
 @Suppress("AbstractClassCanBeConcreteClass")
-abstract class AbstractScript(
-  extension: String,
-  nullGlobalContext: Boolean,
-) : AbstractEngine(extension) {
+abstract class AbstractScript : AbstractEngine {
   private val _initialized = AtomicBoolean(false)
   private val typeMap = mutableMapOf<String, Array<out KType>>()
 
@@ -69,7 +64,24 @@ abstract class AbstractScript(
     get() = _initialized.load()
     set(value) = _initialized.store(value)
 
-  init {
+  /**
+   * Wraps the engine registered for [extension].
+   *
+   * @param extension the file extension used to look up the script engine (e.g., `"kts"`, `"py"`, `"java"`)
+   * @param nullGlobalContext if `true`, sets the global scope bindings to `null` on initialization
+   * @throws ScriptException if no engine is found for the given extension
+   */
+  constructor(extension: String, nullGlobalContext: Boolean) : super(extension) {
+    resetContext(nullGlobalContext)
+  }
+
+  /**
+   * Wraps [scriptEngine], which the subclass created itself rather than looking it up by extension.
+   *
+   * @param scriptEngine the engine to wrap
+   * @param nullGlobalContext if `true`, sets the global scope bindings to `null` on initialization
+   */
+  protected constructor(scriptEngine: ScriptEngine, nullGlobalContext: Boolean) : super(scriptEngine) {
     resetContext(nullGlobalContext)
   }
 
