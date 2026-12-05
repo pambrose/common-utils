@@ -6,9 +6,9 @@ All notable changes to Common Utils are documented in this file.
 
 The next release is 6.0.0. It fixes every item of the
 [OWASP security audit of 2026-12-04](docs/SECURITY_AUDIT_2026-12-04.md), and three of the fixes change an insecure
-default, which is why the major version moves. It stays binary compatible with 5.5.0: no signature was removed, and
-every changed constructor, `copy` and function keeps a hidden overload, so code compiled against 5.x links and runs,
-with the new defaults.
+default, which is why the major version moves. It also delivers what 5.x deprecated for 6.0.0, so it is **not binary
+compatible** with 5.x: code compiled against 5.x must be recompiled. Code that compiles against 5.5.0 without
+deprecation warnings still compiles, apart from the source changes listed below.
 
 ### Breaking changes
 
@@ -28,10 +28,27 @@ with the new defaults.
   - Kotlin code that passes a service's `initBlock` as a positional argument rather than a trailing lambda no longer
     compiles, since the new `filters` parameter comes before it. Java code calling a constructor or `copy` that gained
     a parameter (`AdminConfig`, `MetricsConfig`, `ZipkinConfig` and the three services) now passes every argument, as
-    with `MetricsConfig` in 5.1.0; the old forms stay in the ABI, hidden, for callers compiled against 5.x.
+    with `MetricsConfig` in 5.1.0.
   - A `RecaptchaConfig` implementation that already declares `recaptchaExpectedHostnames`, `recaptchaMinScore` or
     `recaptchaExpectedAction` needs `override`, and a strict MockK mock of it passed to `validateRecaptcha` must stub
     them.
+- Removed, as 5.x announced for 6.0.0 (binary incompatible):
+  - The 23 hidden overloads that kept older signatures linking for code compiled against earlier releases. No source
+    could call them. They are the constructors and `copy` methods of service-utils' `AdminConfig`, `MetricsConfig`
+    and `ZipkinConfig`, and the constructors of `ServletService`, `MetricsService`, `KtorServletService` and
+    `ZipkinReporterService`, from before `host`, `filters`, `scheme`, `defaultServiceName` and 5.1.0's metrics flags;
+    core-utils' `UrlSource`, `GitHubFile`, `GitLabFile` and `AbstractRepo.file` from before the fetch limits;
+    grpc-utils' `GrpcDsl.server` from before `bindAddress`; and ktor-client-utils' `KtorDsl.blockingGet` from before
+    `httpClient` and `expectSuccess`.
+  - The companion objects of guava-utils' `VerboseCountDownLatch`, script-utils-common's `AbstractEngine` and
+    service-utils' `ServletService`, `MetricsService`, `KtorServletService` and `ZipkinReporterService` are private.
+    They had no public members, so only code naming `Companion` is affected.
+  - guava-utils' `genericServiceListener` returns `Service.Listener` to Java callers too. The method declared to
+    return the mutable `GuavaDsl.ServiceListenerHelper`, kept for them since 5.4.0, is gone.
+  - guava-utils, redis-utils and zipkin-utils no longer depend on core-utils, which 5.4.0 had moved to the runtime
+    classpath only. Declare core-utils yourself if your code uses it.
+  - json-utils' deprecated `JsonElementUtils` object is gone, and kotlin-logging, an `api` dependency only for its
+    `logger`, is now internal: declare kotlin-logging yourself if your code uses it.
 
 ### Security
 

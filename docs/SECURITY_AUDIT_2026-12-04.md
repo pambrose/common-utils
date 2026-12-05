@@ -134,9 +134,9 @@ coordinates, 993 graph packages: 0 affected). No secrets are committed.
 ### Build, CI & release
 - [x] **SA-030** `LOW` · A03 — `yarnResolutions` pins `minimatch` 11.0.9, inside GHSA-3924-r96c-gp9w (JS/wasm test toolchain only) ([details](#sa-030)) — fixed in #257
 - [x] **SA-031** `LOW` · A08 — Publishing secrets exported to `./gradlew` can persist in long-lived Gradle/Kotlin daemon environments; `*.hprof` is not git-ignored ([details](#sa-031)) — fixed in #258
-- [x] **SA-032** `LOW` · A03 — Known-vulnerable dependencies block neither a merge nor `make release` ([details](#sa-032)) — fixed in #258 (release gate); `review` becomes a required check after the merge
+- [x] **SA-032** `LOW` · A03 — Known-vulnerable dependencies block neither a merge nor `make release` ([details](#sa-032)) — fixed in #258 (release gate); `review` made a required check on 2026-12-05
 - [x] **SA-033** `LOW` · A08 — `make release` does not re-check HEAD and a clean tree before publishing and tagging *(PLAUSIBLE)* ([details](#sa-033)) — fixed in #258
-- [x] **SA-034** `INFO` · A02 — Repository settings: write-default workflow token, Actions may approve PRs, no tag ruleset, stale secret, no private vulnerability reporting ([details](#sa-034)) — fixed in #258 (SECURITY.md); the settings are applied after the merge
+- [x] **SA-034** `INFO` · A02 — Repository settings: write-default workflow token, Actions may approve PRs, no tag ruleset, stale secret, no private vulnerability reporting ([details](#sa-034)) — fixed in #258 (SECURITY.md) and the repository settings on 2026-12-05
 - [x] **SA-035** `INFO` · A08 — `CODECOV_TOKEN` is present in the job that runs the build ([details](#sa-035)) — fixed in #258
 - [x] **SA-036** `INFO` · A03 — No Gradle dependency verification metadata, unfiltered plugin portal, unpinned toolchain download checksums, no release provenance ([details](#sa-036)) — fixed in #258
 
