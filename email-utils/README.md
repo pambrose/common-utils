@@ -9,7 +9,7 @@ pragmatic validator, an HTML body builder with an embedded stylesheet, and model
 
 - **`Email`**: a `@Serializable` `@JvmInline value class` wrapping an address string
 - **`String.toResendEmail()`**: normalizes a string into an `Email` by lowercasing and trimming it
-- **`Parameters.getEmail(name)`**: reads a normalized `Email` out of Ktor form parameters
+- **`Parameters.getEmail(name)`**: reads a normalized, but not validated, `Email` out of Ktor form parameters
 - **`EMPTY_EMAIL` / `UNKNOWN_EMAIL`**: sentinels for an unset and an unknown address
 
 ### Validation
@@ -31,7 +31,8 @@ pragmatic validator, an HTML body builder with an embedded stylesheet, and model
 
 ### Webhook Payloads
 
-- **`ResendWebhookMsg`**: the webhook envelope, with a preconfigured `json` and a `decode(body)` helper
+- **`ResendWebhookMsg.verifyAndDecode(rawBody, headers, secret)`**: checks Resend's webhook signature, then decodes
+- **`ResendWebhookMsg`**: the webhook envelope, with a preconfigured `json` and an unverified `decode(body)`
 - **`Data`**: the event payload — ids, sender, recipients, headers, tags, and optional bounce/click details
 - **`Bounce` / `Click` / `Header`**: the nested event models
 
@@ -56,7 +57,14 @@ val sender = params.getEmail("email")
 
 // An absent parameter — or one whose value is blank — yields EMPTY_EMAIL
 if (sender == EMPTY_EMAIL) error("no address supplied")
+
+// Otherwise the value is whatever the client sent, so validate it before mailing or storing it
+if (sender.isNotValidEmail()) error("not a valid address")
 ```
+
+`getEmail` lowercases and trims the value but does not validate it. `Email.isNotValidEmail()` applies the
+`isValidEmail` check below, which accepts only a single bare address: it rejects line breaks, comma-separated
+lists and display names (`Name <user@example.com>`), and blank values, so `EMPTY_EMAIL` fails it too.
 
 ### Validation
 
@@ -135,54 +143,87 @@ so it is reported once — by the caller that catches it — instead of twice. R
 response) throws `ResendException`; a transport failure (DNS, connect or read timeout) throws a plain
 `RuntimeException` wrapping the `IOException`, so catch both.
 
-### Decoding Webhooks
+### Receiving Webhooks
+
+Verify a webhook's signature before acting on it: anyone who knows the endpoint URL can post a forged
+`email.bounced` to it. `verifyAndDecode` checks the Svix signature Resend sends (the `svix-id`, `svix-timestamp`
+and `svix-signature` headers) against the webhook's signing secret, and decodes the body only once it verifies.
 
 ```kotlin
 import com.pambrose.common.webhook.ResendWebhookMsg
+import com.resend.core.exception.ResendException
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respond
+import io.ktor.server.routing.post
+import kotlinx.serialization.SerializationException
 
-val msg = ResendWebhookMsg.decode(call.receiveText())
+// The signing secret (whsec_...) from the webhook's page in the Resend dashboard, not the API key
+val signingSecret: String = System.getenv("RESEND_WEBHOOK_SECRET")
 
-when (msg.type) {
-  "email.bounced" -> msg.data.bounce?.let { logger.warn { "Bounced (${it.type}): ${it.message}" } }
-  "email.clicked" -> msg.data.click?.let { logger.info { "Clicked ${it.link}" } }
-  else -> logger.info { "${msg.type} for email ${msg.data.emailId}" }
+post("/webhooks/resend") {
+  val msg =
+    try {
+      ResendWebhookMsg.verifyAndDecode(call.receiveText(), call.request.headers, signingSecret)
+    } catch (e: ResendException) {
+      // Not from Resend, altered, or older than five minutes: act on nothing
+      call.respond(HttpStatusCode.Unauthorized)
+      return@post
+    } catch (e: SerializationException) {
+      // A genuine delivery of an event these models do not cover (not email.*)
+      call.respond(HttpStatusCode.NoContent)
+      return@post
+    }
+
+  // A delivery already handled: a replay, or Resend resending it
+  val deliveryId = call.request.headers["svix-id"]!!
+  if (!firstDelivery(deliveryId)) {
+    call.respond(HttpStatusCode.NoContent)
+    return@post
+  }
+
+  when (msg.type) {
+    "email.bounced" -> msg.data.bounce?.let { logger.warn { "Bounced (${it.type}): ${it.message}" } }
+    "email.clicked" -> msg.data.click?.let { logger.info { "Clicked ${it.link}" } }
+    else -> logger.info { "${msg.type} for email ${msg.data.emailId}" }
+  }
+  call.respond(HttpStatusCode.NoContent)
 }
 ```
+
+`verifyAndDecode` hands the check to the Resend SDK's `Webhooks.verify`, which compares the HMAC-SHA256
+signature in constant time and rejects a timestamp more than five minutes from this host's clock. Any failure,
+including a missing header or a blank secret, throws `ResendException` and nothing is decoded. Header names are
+matched case-insensitively; besides Ktor's `Headers` it takes a `Map<String, String>`, for other servers.
+
+Pass the body exactly as received. The signature covers its bytes, so a body that was parsed and re-serialized
+no longer verifies. `call.receiveText()` reads it as UTF-8 text when the request names no charset, as Resend's
+`application/json` requests do.
+
+**De-duplicate on `svix-id`.** The signature check alone does not stop a replay: a captured delivery verifies
+again for as long as its timestamp is within the five-minute tolerance. Each delivery carries a unique `svix-id`,
+which Resend keeps when it resends a delivery that failed, so record the ids you have handled and skip one already
+recorded. `firstDelivery` above stands for that record, for example a Redis `SET <id> 1 NX EX 600` or a unique key
+in your database. Keep each id for at least ten minutes, which covers a replay; to also skip a resend of a
+delivery you handled but failed to acknowledge, keep it for as long as Resend retries, which is over a day.
 
 Only `email.*` events decode. `Data.emailId` and `Data.from` are required, and other event families (such as
-`contact.*` and `domain.*`) do not send them, so `decode` throws `MissingFieldException` for those payloads. An
-endpoint subscribed to other events should check `type` before decoding:
+`contact.*` and `domain.*`) do not send them, so a verified delivery of one of those throws `SerializationException`
+(a `MissingFieldException`), which the example acknowledges and ignores. A `ResendException` is thrown only by the
+signature check, so the two failures stay distinct.
 
-```kotlin
-import com.pambrose.common.webhook.ResendWebhookMsg
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+`decode(body)` decodes without verifying, for a body whose signature has already been checked, for example with
+the Resend SDK as shown under [Security Considerations](#security-considerations). Both use the companion's
+`json`, which ignores unknown keys, so an event carrying fields these models do not declare still decodes instead
+of failing outright.
 
-val body = call.receiveText()
-val type = ResendWebhookMsg.json.parseToJsonElement(body).jsonObject["type"]?.jsonPrimitive?.content
-if (type?.startsWith("email.") == true) {
-  val msg = ResendWebhookMsg.decode(body)
-  // ...
-}
-```
+Don't let Ktor decode webhooks for you with `install(ContentNegotiation) { json(ResendWebhookMsg.json) }` and
+`call.receive<ResendWebhookMsg>()`. That consumes the request body, so the raw text the signature check needs is
+gone: a second receive throws `RequestAlreadyConsumedException` unless the `DoubleReceive` plugin is installed,
+and the decoded object cannot be turned back into the exact bytes Resend signed.
 
-`decode` uses the companion's `json`, which ignores unknown keys so an event carrying fields these models do
-not declare still decodes instead of failing outright. Register that same `Json` wherever Ktor decodes the body
-for you, so `call.receive<ResendWebhookMsg>()` is just as tolerant:
-
-```kotlin
-import com.pambrose.common.webhook.ResendWebhookMsg
-import io.ktor.serialization.kotlinx.json.json
-import io.ktor.server.application.install
-import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
-
-install(ContentNegotiation) {
-  json(ResendWebhookMsg.json)
-}
-```
-
-This module brings in only `ktor-http` (for `Parameters`), so add the Ktor server and content-negotiation
-artifacts yourself if you decode payloads that way.
+The example uses Ktor's server routing. This module brings in only `ktor-http` (for `Parameters` and `Headers`), so
+add the Ktor server artifacts yourself.
 
 Every field that Resend documents as optional, or that only some event types carry, is nullable. Note the
 mixed naming: the envelope and `Data` use snake_case on the wire (`created_at`, `email_id`, `broadcast_id`),
@@ -223,7 +264,13 @@ declare each `@SerialName` accordingly, so Kotlin-side property names stay unifo
 
 - `data class ResendWebhookMsg(createdAt: String, data: Data, type: String)`
 - `ResendWebhookMsg.json: Json` — configured with `ignoreUnknownKeys = true`
-- `ResendWebhookMsg.decode(body: String): ResendWebhookMsg` — throws `SerializationException` on an invalid payload
+- `ResendWebhookMsg.verifyAndDecode(rawBody: String, headers: Headers, secret: String): ResendWebhookMsg` — throws
+  `ResendException` if the signature does not verify, and `SerializationException` if a verified body is not an
+  `email.*` payload
+- `ResendWebhookMsg.verifyAndDecode(rawBody: String, headers: Map<String, String>, secret: String): ResendWebhookMsg`
+  — the same, for headers in a map
+- `ResendWebhookMsg.decode(body: String): ResendWebhookMsg` — does not verify the signature; throws
+  `SerializationException` on an invalid payload
 - `data class Data(createdAt, emailId, from, subject?, to?, headers?, bounce?, click?, tags?, broadcastId?, messageId?, templateId?)`
 - `data class Bounce(message: String, subType: String? = null, type: String? = null)`
 - `data class Click(ipAddress: String, link: String, linkTags: String? = null, timestamp: String, userAgent: String)`
@@ -237,7 +284,7 @@ This module depends on:
 - core-utils
 - Resend Java SDK (`com.resend:resend-java`)
 - kotlinx.html
-- Ktor Http (for `Parameters`)
+- Ktor Http (for `Parameters` and `Headers`)
 - kotlinx.serialization JSON
 
 ## Installation
@@ -271,19 +318,23 @@ dependencies {
 
 ## Security Considerations
 
-⚠️ **The webhook models do not verify Resend's signature.**
+⚠️ **Only `verifyAndDecode` checks Resend's signature; `decode` and the models do not.**
 
-- `ResendWebhookMsg` models the payload only. It does not check the Svix headers Resend sends (`svix-id`,
-  `svix-timestamp`, `svix-signature`)
-- A handler that decodes a request without verifying those headers first will accept forged events from anyone
-  who knows the endpoint URL — verify the signature, then decode
+- A handler that acts on a webhook without verifying the Svix headers Resend sends (`svix-id`, `svix-timestamp`,
+  `svix-signature`) will accept forged events from anyone who knows the endpoint URL. Receive webhooks with
+  `verifyAndDecode`, or verify the signature yourself before calling `decode`
+- A verified delivery can be replayed within the five-minute timestamp tolerance, and Resend resends a delivery
+  that failed. Both carry an `svix-id` already seen, so record the ids handled and skip a repeat
+- `Parameters.getEmail` returns the submitted value normalized but not validated. Check it with `isValidEmail`
+  (or `Email.isNotValidEmail()`) before sending mail to it or storing it
 - Recipient addresses are personal data: `sendEmail` logs counts and the message id instead. Keep that
   property in your own handlers, and avoid logging the contents of `Data.to` or `Click.ipAddress`
 
-The Resend SDK this module depends on can verify the signature. `Resend(apiKey).webhooks().verify(options)` checks
-it against your webhook's signing secret (`whsec_...`) in constant time, rejects a timestamp more than five minutes
-off, and throws `ResendException` on any failure. Pass it the raw request body, not a re-serialized one,
-and the three headers under their lowercase names:
+`verifyAndDecode` uses the Resend SDK's verification, which can also be called directly, for example to read
+`type` before decoding. `Resend(apiKey).webhooks().verify(options)` checks the signature against your webhook's
+signing secret (`whsec_...`) in constant time, rejects a timestamp more than five minutes off, and throws
+`ResendException` on any failure. Pass it the raw request body, not a re-serialized one, and the three headers
+under their lowercase names, which are the only ones it looks up:
 
 ```kotlin
 import com.pambrose.common.webhook.ResendWebhookMsg
@@ -307,6 +358,8 @@ val msg = ResendWebhookMsg.decode(rawBody)
 
 - `Email` is an immutable value class, and `EmailUtils` holds only a lazily compiled, immutable `Pattern`
 - `ResendWebhookMsg.json` is a single immutable `Json` instance shared by every call to `decode`
+- `verifyAndDecode` shares one Resend SDK `Webhooks` instance, whose `verify` keeps no state between calls and
+  sends no request
 - Each `ResendService` takes one Resend `Emails` service in its constructor and reuses it for every send. The
   HTTP client behind it is the Resend SDK's JVM-wide default, a single `OkHttpClient` that every `ResendService`
   (and any other `Resend` client created with just an API key) shares

@@ -39,6 +39,7 @@ class RecaptchaTests : StringSpec() {
     widgetTests()
     responseDecodingTests()
     optionalFieldDecodingTests()
+    v3FieldDecodingTests()
     responseEncodingTests()
     responseConstructionTests()
     closeTests()
@@ -176,6 +177,30 @@ class RecaptchaTests : StringSpec() {
     }
   }
 
+  private fun v3FieldDecodingTests() {
+    "recaptcha response decodes the v3 score and action" {
+      val json = """{"success": true, "score": 0.7, "action": "signup", "hostname": "example.com"}"""
+
+      val response = jsonParser.decodeFromString<RecaptchaService.RecaptchaResponse>(json)
+
+      response.score shouldBe 0.7
+      response.action shouldBe "signup"
+      response.hostname shouldBe "example.com"
+    }
+
+    "recaptcha response decodes an integral v3 score" {
+      jsonParser.decodeFromString<RecaptchaService.RecaptchaResponse>("""{"success": true, "score": 1}""")
+        .score shouldBe 1.0
+    }
+
+    "a v2 recaptcha response has no score or action" {
+      val response = jsonParser.decodeFromString<RecaptchaService.RecaptchaResponse>("""{"success": true}""")
+
+      response.score shouldBe null
+      response.action shouldBe null
+    }
+  }
+
   private fun responseEncodingTests() {
     // Encoding was previously never exercised; cover the serializer's write path with defaults
     // omitted (encodeDefaults = false is the Json default) and with every field populated.
@@ -190,11 +215,15 @@ class RecaptchaTests : StringSpec() {
           errorCodes = ["invalid-input-response"],
           hostname = "example.com",
           challengeTs = "2024-06-01T12:00:00Z",
+          score = 0.3,
+          action = "signup",
         )
       val populatedJson = jsonParser.encodeToString(RecaptchaService.RecaptchaResponse.serializer(), populated)
       populatedJson shouldContain """"error-codes":["invalid-input-response"]"""
       populatedJson shouldContain """"hostname":"example.com""""
       populatedJson shouldContain """"challenge_ts":"2024-06-01T12:00:00Z""""
+      populatedJson shouldContain """"score":0.3"""
+      populatedJson shouldContain """"action":"signup""""
 
       jsonParser.decodeFromString<RecaptchaService.RecaptchaResponse>(populatedJson) shouldBe populated
     }
@@ -210,12 +239,16 @@ class RecaptchaTests : StringSpec() {
           errorCodes = ["invalid-input-secret"],
           hostname = "example.com",
           challengeTs = "2024-06-01T12:00:00Z",
+          score = 0.9,
+          action = "login",
         )
 
       response.success shouldBe false
       response.errorCodes shouldBe ["invalid-input-secret"]
       response.hostname shouldBe "example.com"
       response.challengeTs shouldBe "2024-06-01T12:00:00Z"
+      response.score shouldBe 0.9
+      response.action shouldBe "login"
     }
 
     "recaptcha response direct construction defaults optional properties" {

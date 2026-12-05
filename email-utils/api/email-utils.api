@@ -229,5 +229,7 @@ public final class com/pambrose/common/webhook/ResendWebhookMsg$Companion {
 	public final fun decode (Ljava/lang/String;)Lcom/pambrose/common/webhook/ResendWebhookMsg;
 	public final fun getJson ()Lkotlinx/serialization/json/Json;
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+	public final fun verifyAndDecode (Ljava/lang/String;Lio/ktor/http/Headers;Ljava/lang/String;)Lcom/pambrose/common/webhook/ResendWebhookMsg;
+	public final fun verifyAndDecode (Ljava/lang/String;Ljava/util/Map;Ljava/lang/String;)Lcom/pambrose/common/webhook/ResendWebhookMsg;
 }
 

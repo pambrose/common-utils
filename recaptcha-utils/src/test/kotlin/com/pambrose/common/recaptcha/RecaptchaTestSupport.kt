@@ -55,6 +55,20 @@ internal fun recaptchaConfig(
   override val recaptchaSecretKey = secretKey
 }
 
+// A fully configured reCAPTCHA with the given response checks.
+internal fun checkingConfig(
+  expectedHostnames: Set<String> = emptySet(),
+  minScore: Double? = null,
+  expectedAction: String? = null,
+) = object : RecaptchaConfig {
+  override val isRecaptchaEnabled = true
+  override val recaptchaSiteKey = "site"
+  override val recaptchaSecretKey = "secret"
+  override val recaptchaExpectedHostnames = expectedHostnames
+  override val recaptchaMinScore = minScore
+  override val recaptchaExpectedAction = expectedAction
+}
+
 // Runs block with a function that snapshots the log events emitted by the recaptcha package in the meantime.
 internal inline fun <T> capturingRecaptchaLogs(block: (logs: () -> List<ILoggingEvent>) -> T): T {
   val appender = ListAppender<ILoggingEvent>().apply { start() }

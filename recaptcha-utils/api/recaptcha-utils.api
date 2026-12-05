@@ -1,11 +1,21 @@
 public abstract interface class com/pambrose/common/recaptcha/RecaptchaConfig {
+	public fun getRecaptchaExpectedAction ()Ljava/lang/String;
+	public fun getRecaptchaExpectedHostnames ()Ljava/util/Set;
+	public fun getRecaptchaMinScore ()Ljava/lang/Double;
 	public abstract fun getRecaptchaSecretKey ()Ljava/lang/String;
 	public abstract fun getRecaptchaSiteKey ()Ljava/lang/String;
 	public abstract fun isRecaptchaEnabled ()Z
 }
 
+public final class com/pambrose/common/recaptcha/RecaptchaConfig$DefaultImpls {
+	public static fun getRecaptchaExpectedAction (Lcom/pambrose/common/recaptcha/RecaptchaConfig;)Ljava/lang/String;
+	public static fun getRecaptchaExpectedHostnames (Lcom/pambrose/common/recaptcha/RecaptchaConfig;)Ljava/util/Set;
+	public static fun getRecaptchaMinScore (Lcom/pambrose/common/recaptcha/RecaptchaConfig;)Ljava/lang/Double;
+}
+
 public final class com/pambrose/common/recaptcha/RecaptchaService : java/io/Closeable {
 	public static final field INSTANCE Lcom/pambrose/common/recaptcha/RecaptchaService;
+	public final fun checkRecaptchaConfig (Lcom/pambrose/common/recaptcha/RecaptchaConfig;)Z
 	public fun close ()V
 	public final fun loadRecaptchaScript (Lkotlinx/html/HEAD;Lcom/pambrose/common/recaptcha/RecaptchaConfig;)V
 	public final fun recaptchaWidget (Lkotlinx/html/FlowContent;Lcom/pambrose/common/recaptcha/RecaptchaConfig;)V

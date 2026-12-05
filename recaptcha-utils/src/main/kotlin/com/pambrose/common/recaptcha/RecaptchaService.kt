@@ -99,6 +99,36 @@ object RecaptchaService : Closeable {
     val secretKey: String,
   )
 
+  // The optional checks a successful reply must also pass, each read from the config exactly once per verification.
+  private class ResponseChecks(
+    config: RecaptchaConfig,
+  ) {
+    private val expectedHostnames = config.recaptchaExpectedHostnames.mapTo(HashSet()) { it.lowercase() }
+    private val minScore = config.recaptchaMinScore
+    private val expectedAction = config.recaptchaExpectedAction
+
+    // Returns why response fails a configured check, or null when it passes every one. A missing field fails a
+    // configured check, and so does a NaN minScore, since no score compares as at least NaN.
+    fun failure(response: RecaptchaResponse): String? =
+      when {
+        expectedHostnames.isNotEmpty() && response.hostname?.lowercase() !in expectedHostnames -> {
+          "hostname ${response.hostname ?: "(none)"} is not an expected hostname"
+        }
+
+        minScore != null && response.score?.let { it >= minScore } != true -> {
+          "score ${response.score ?: "(none)"} is below the minimum $minScore"
+        }
+
+        expectedAction != null && response.action != expectedAction -> {
+          "action is not the expected $expectedAction"
+        }
+
+        else -> {
+          null
+        }
+      }
+  }
+
   /**
    * Represents the JSON response from Google's reCAPTCHA verification endpoint.
    *
@@ -106,6 +136,8 @@ object RecaptchaService : Closeable {
    * @property errorCodes error codes returned by the API, if any.
    * @property hostname the hostname of the site where the reCAPTCHA was solved.
    * @property challengeTs the timestamp of the challenge in ISO 8601 format.
+   * @property score the reCAPTCHA v3 score, from 0.0 to 1.0; absent for v2.
+   * @property action the reCAPTCHA v3 action the token was issued for; absent for v2.
    */
   @Serializable
   internal data class RecaptchaResponse(
@@ -115,12 +147,15 @@ object RecaptchaService : Closeable {
     val hostname: String? = null,
     @SerialName("challenge_ts")
     val challengeTs: String? = null,
+    val score: Double? = null,
+    val action: String? = null,
   )
 
   private suspend fun verifyRecaptcha(
     secretKey: String,
     recaptchaResponse: String,
     remoteIp: String,
+    checks: ResponseChecks,
   ): Boolean {
     val parameters =
       Parameters.build {
@@ -134,9 +169,9 @@ object RecaptchaService : Closeable {
     // A close() from elsewhere in the JVM (another application, Ktor auto-reload) that lands as the request starts
     // fails it with a CancellationException, but the caller was not cancelled and still needs an answer: retry once
     // with a new client. Only once, so a second closure fails closed instead of looping.
-    return submitVerification(parameters) ?: run {
+    return submitVerification(parameters, checks) ?: run {
       logger.info { "RecaptchaService.close() interrupted a reCAPTCHA verification; retrying with a new HttpClient" }
-      submitVerification(parameters) ?: false.also {
+      submitVerification(parameters, checks) ?: false.also {
         logger.error { "RecaptchaService.close() interrupted the reCAPTCHA verification retry; treating it as failed" }
       }
     }
@@ -144,7 +179,10 @@ object RecaptchaService : Closeable {
 
   // Sends one verification request and returns its outcome, or null when a concurrent close() closed the client
   // under the request while the caller itself is still active.
-  private suspend fun submitVerification(parameters: Parameters): Boolean? {
+  private suspend fun submitVerification(
+    parameters: Parameters,
+    checks: ResponseChecks,
+  ): Boolean? {
     val client = activeClient()
 
     return runCatching {
@@ -155,13 +193,7 @@ object RecaptchaService : Closeable {
           formParameters = parameters,
         ).body()
 
-      if (response.success) {
-        logger.debug { "reCAPTCHA verification successful" }
-        true
-      } else {
-        logger.warn { "reCAPTCHA verification failed: ${response.errorCodes.joinToString()}" }
-        false
-      }
+      accepts(response, checks)
     }.getOrElse { e ->
       if (e is CancellationException) {
         // The caller's own cancellation propagates as itself, closed client or not.
@@ -177,12 +209,35 @@ object RecaptchaService : Closeable {
     }
   }
 
+  // Whether Google reported success and the reply passes every configured check, logging why when it does not.
+  private fun accepts(
+    response: RecaptchaResponse,
+    checks: ResponseChecks,
+  ): Boolean {
+    if (!response.success) {
+      logger.warn { "reCAPTCHA verification failed: ${response.errorCodes.joinToString()}" }
+      return false
+    }
+    val failure = checks.failure(response)
+    if (failure != null) {
+      logger.warn { "reCAPTCHA verification rejected: $failure" }
+      return false
+    }
+    logger.debug { "reCAPTCHA verification successful" }
+    return true
+  }
+
   /**
    * Validates the reCAPTCHA response token from form parameters within a Ktor [RoutingContext].
    *
    * If reCAPTCHA is configured and the token is missing or invalid, this function responds
    * with an HTTP 400 Bad Request and returns `false`. Returns `true` when validation succeeds
    * or reCAPTCHA is not configured.
+   *
+   * A token Google reports as valid must also pass the checks [config] configures: the hostname it was solved on
+   * ([RecaptchaConfig.recaptchaExpectedHostnames]) and, for reCAPTCHA v3, its score
+   * ([RecaptchaConfig.recaptchaMinScore]) and action ([RecaptchaConfig.recaptchaExpectedAction]). One that fails
+   * a check is treated like an invalid token.
    *
    * Cancellation is not swallowed: if the call is cancelled while Google is being contacted, for example
    * because the client disconnected, the [kotlinx.coroutines.CancellationException] propagates instead of
@@ -209,9 +264,10 @@ object RecaptchaService : Closeable {
       return false
     }
 
+    val checks = ResponseChecks(config)
     // Google expects an IP address here; remoteHost can be a reverse-DNS hostname.
     val remoteIp = call.request.origin.remoteAddress
-    val isValid = verifyRecaptcha(keys.secretKey, recaptchaResponse, remoteIp)
+    val isValid = verifyRecaptcha(keys.secretKey, recaptchaResponse, remoteIp, checks)
 
     if (!isValid) {
       call.respondText(
@@ -223,6 +279,20 @@ object RecaptchaService : Closeable {
 
     return true
   }
+
+  /**
+   * Checks [config] the way [validateRecaptcha], [loadRecaptchaScript] and [recaptchaWidget] do, and returns whether
+   * reCAPTCHA is fully configured: enabled, with both keys present and non-blank.
+   *
+   * When it is enabled with a key missing or blank, the helpers let every request through, and this logs the
+   * warning they log the first time they see that state. Each call logs it, and the helpers then do not repeat it.
+   * The helpers first read the config when a page renders the widget or a form is submitted, so call this when the
+   * application starts to have the warning appear in its startup log, or to refuse to start.
+   *
+   * @param config the [RecaptchaConfig] to check.
+   * @return `true` if reCAPTCHA is enabled with both keys, `false` if it is disabled or misconfigured.
+   */
+  fun checkRecaptchaConfig(config: RecaptchaConfig): Boolean = configuredKeys(config, alwaysWarn = true) != null
 
   /**
    * Adds the Google reCAPTCHA JavaScript to the HTML [HEAD] if reCAPTCHA is enabled and both the site key and
@@ -268,8 +338,11 @@ object RecaptchaService : Closeable {
   // return different values on each read cannot pass the check with a key and then supply null.
   //
   // Enabled with a key missing is a configuration mistake that leaves no bot protection at all, so it logs a
-  // warning the first time it is seen rather than passing silently.
-  private fun configuredKeys(config: RecaptchaConfig): ConfiguredKeys? {
+  // warning the first time it is seen rather than passing silently, and every time when alwaysWarn is set.
+  private fun configuredKeys(
+    config: RecaptchaConfig,
+    alwaysWarn: Boolean = false,
+  ): ConfiguredKeys? {
     if (!config.isRecaptchaEnabled)
       return null
 
@@ -279,7 +352,8 @@ object RecaptchaService : Closeable {
     return if (!siteKey.isNullOrBlank() && !secretKey.isNullOrBlank()) {
       ConfiguredKeys(siteKey, secretKey)
     } else {
-      if (misconfiguredWarningLogged.compareAndSet(expectedValue = false, newValue = true))
+      val alreadyWarned = misconfiguredWarningLogged.exchange(true)
+      if (alwaysWarn || !alreadyWarned)
         logger.warn {
           "reCAPTCHA is enabled but the site key or secret key is missing: " +
             "no widget is rendered and no verification is performed"

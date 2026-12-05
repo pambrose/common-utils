@@ -176,7 +176,7 @@ Python (Jython) script engine integration.
 Email sending utilities using Resend.
 
 - Email composition and sending via Resend API
-- Resend webhook message handling
+- Resend webhook signature verification and payload decoding
 - HTML email bodies built with kotlinx-html, with an embedded stylesheet
 
 #### [**recaptcha-utils**](recaptcha-utils/README.md)
