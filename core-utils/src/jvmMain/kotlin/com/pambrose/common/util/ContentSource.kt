@@ -143,6 +143,33 @@ abstract class AbstractRepo(
     followRedirects: Boolean = false,
   ) = UrlSource(resolve(path), connectTimeout, readTimeout, fetchTimeout, maxBytes, followRedirects)
 
+  /**
+   * Creates a [UrlSource] for [path] with timeouts given as [java.time.Duration] and every limit, for Java callers: the
+   * overload taking Kotlin durations cannot be called from Java.
+   *
+   * @param path the path to the file, relative to this root, or a full URL
+   * @param connectTimeout the maximum time to wait for a connection
+   * @param readTimeout the maximum time to wait for data once connected
+   * @param fetchTimeout the maximum time for the whole fetch; [java.time.Duration.ZERO] means none
+   * @param maxBytes the largest body accepted, in bytes; [Long.MAX_VALUE] means no limit
+   * @param followRedirects whether to follow HTTP redirects
+   */
+  fun file(
+    path: String,
+    connectTimeout: java.time.Duration,
+    readTimeout: java.time.Duration,
+    fetchTimeout: java.time.Duration,
+    maxBytes: Long,
+    followRedirects: Boolean,
+  ) = file(
+    path,
+    connectTimeout.toKotlinDuration(),
+    readTimeout.toKotlinDuration(),
+    fetchTimeout.toKotlinDuration(),
+    maxBytes,
+    followRedirects,
+  )
+
   // Only a leading scheme makes path a full URL: a "://" further in, as in a query string, is part of a relative path.
   private fun resolve(path: String) = if (URL_SCHEME.containsMatchIn(path)) path else [rawSourcePrefix, path].join()
 
@@ -268,6 +295,42 @@ open class GitHubFile(
     fileName: String,
   ) : this(repo, branchName, srcPath, fileName, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT)
 
+  /**
+   * Creates a [GitHubFile] with timeouts given as [java.time.Duration] and every limit, for Java callers: the
+   * constructor taking Kotlin durations cannot be called from Java.
+   *
+   * @param repo the GitHub repository
+   * @param branchName the branch or tag name
+   * @param srcPath the directory path within the repository
+   * @param fileName the file name
+   * @param connectTimeout the maximum time to wait for a connection
+   * @param readTimeout the maximum time to wait for data once connected
+   * @param fetchTimeout the maximum time for the whole fetch; [java.time.Duration.ZERO] means none
+   * @param maxBytes the largest body accepted, in bytes; [Long.MAX_VALUE] means no limit
+   * @param followRedirects whether to follow HTTP redirects
+   */
+  constructor(
+    repo: GitHubRepo,
+    branchName: String,
+    srcPath: String,
+    fileName: String,
+    connectTimeout: java.time.Duration,
+    readTimeout: java.time.Duration,
+    fetchTimeout: java.time.Duration,
+    maxBytes: Long,
+    followRedirects: Boolean,
+  ) : this(
+    repo,
+    branchName,
+    srcPath,
+    fileName,
+    connectTimeout.toKotlinDuration(),
+    readTimeout.toKotlinDuration(),
+    fetchTimeout.toKotlinDuration(),
+    maxBytes,
+    followRedirects,
+  )
+
   override fun toString() = "GitHubFile(repo=$repo, branchName='$branchName', srcPath='$srcPath', fileName='$fileName')"
 }
 
@@ -311,6 +374,42 @@ open class GitLabFile(
     srcPath: String,
     fileName: String,
   ) : this(repo, branchName, srcPath, fileName, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT)
+
+  /**
+   * Creates a [GitLabFile] with timeouts given as [java.time.Duration] and every limit, for Java callers: the
+   * constructor taking Kotlin durations cannot be called from Java.
+   *
+   * @param repo the GitLab repository
+   * @param branchName the branch or tag name
+   * @param srcPath the directory path within the repository
+   * @param fileName the file name
+   * @param connectTimeout the maximum time to wait for a connection
+   * @param readTimeout the maximum time to wait for data once connected
+   * @param fetchTimeout the maximum time for the whole fetch; [java.time.Duration.ZERO] means none
+   * @param maxBytes the largest body accepted, in bytes; [Long.MAX_VALUE] means no limit
+   * @param followRedirects whether to follow HTTP redirects
+   */
+  constructor(
+    repo: GitLabRepo,
+    branchName: String,
+    srcPath: String,
+    fileName: String,
+    connectTimeout: java.time.Duration,
+    readTimeout: java.time.Duration,
+    fetchTimeout: java.time.Duration,
+    maxBytes: Long,
+    followRedirects: Boolean,
+  ) : this(
+    repo,
+    branchName,
+    srcPath,
+    fileName,
+    connectTimeout.toKotlinDuration(),
+    readTimeout.toKotlinDuration(),
+    fetchTimeout.toKotlinDuration(),
+    maxBytes,
+    followRedirects,
+  )
 
   override fun toString() = "GitLabFile(repo=$repo, branchName='$branchName', srcPath='$srcPath', fileName='$fileName')"
 }

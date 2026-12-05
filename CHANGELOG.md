@@ -140,10 +140,13 @@ Phases 2 to 4, besides the three new defaults above:
 ### Added
 
 - core-utils: `fetchTimeout`, `maxBytes` and `followRedirects` on `UrlSource`, `GitHubFile`, `GitLabFile` and
-  `AbstractRepo.file`, and a `UrlSource` constructor taking `java.time.Duration` timeouts.
+  `AbstractRepo.file`, and, for Java callers, who cannot call the forms taking Kotlin durations, a `UrlSource`,
+  `GitHubFile` and `GitLabFile` constructor and an `AbstractRepo.file` overload that take `java.time.Duration`
+  timeouts and every limit.
 - ktor-server-utils: `HerokuHttpsRedirect`'s `allowedHosts`.
 - service-utils: `AdminConfig.filters`, `MetricsConfig.filters`, a `filters` parameter on `ServletService`,
-  `MetricsService` and `KtorServletService`, and `ZipkinConfig.scheme`.
+  `MetricsService` and `KtorServletService`, and `ZipkinConfig.scheme`. `MetricsConfig`'s six original exporter
+  flags default to `false`, like the three added in 5.1.0, so a config names only the exporters it turns on.
 - script-utils-common: `eval(expr, timeout)` and `blockingEval(expr, timeout)` on the expression-evaluator pools,
   `eval(timeout) { }` on the script pools, a protected `withInstance(timeout, block)`, `ScriptTimeoutException` (a
   `ScriptException`), and protected `AbstractEngine(ScriptEngine)` and `AbstractScript(ScriptEngine, Boolean)`

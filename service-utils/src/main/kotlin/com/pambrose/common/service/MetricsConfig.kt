@@ -28,6 +28,8 @@ import jakarta.servlet.Filter
  * unless [host] says otherwise, and binding every interface logs a WARN. A Prometheus server that scrapes from
  * another host or container needs [host] set to `"0.0.0.0"` (or to the interface it reaches).
  *
+ * Every JVM system metric exporter is off unless its flag turns it on.
+ *
  * @property enabled Whether the metrics service is enabled.
  * @property port The HTTP port on which the Prometheus metrics endpoint is served.
  * @property path The URL path for the Prometheus metrics endpoint, with or without a leading slash.
@@ -52,12 +54,12 @@ data class MetricsConfig(
   val enabled: Boolean,
   val port: Int,
   val path: String,
-  val standardExportsEnabled: Boolean,
-  val memoryPoolsExportsEnabled: Boolean,
-  val garbageCollectorExportsEnabled: Boolean,
-  val threadExportsEnabled: Boolean,
-  val classLoadingExportsEnabled: Boolean,
-  val versionInfoExportsEnabled: Boolean,
+  val standardExportsEnabled: Boolean = false,
+  val memoryPoolsExportsEnabled: Boolean = false,
+  val garbageCollectorExportsEnabled: Boolean = false,
+  val threadExportsEnabled: Boolean = false,
+  val classLoadingExportsEnabled: Boolean = false,
+  val versionInfoExportsEnabled: Boolean = false,
   val host: String? = null,
   val bufferPoolExportsEnabled: Boolean = false,
   val compilationExportsEnabled: Boolean = false,

@@ -339,7 +339,8 @@ A `ContentRoot` resolves a relative path against its location and returns a `Con
 No containment is applied: `..` and absolute paths escape a `FileSystemSource`'s directory, and a repository reads any
 full URL, `file:` URLs and internal hosts included, so validate paths that come from user input. Repository files take
 the same optional timeouts and limits as `UrlSource` (`repo.file(path, readTimeout = ..., maxBytes = ...)`,
-`GitHubFile(..., followRedirects = true)`), and Java callers can pass `java.time.Duration` timeouts to `UrlSource`:
+`GitHubFile(..., followRedirects = true)`). Java callers, who cannot call the forms taking Kotlin durations, pass
+`java.time.Duration` timeouts and every limit to `UrlSource`, `GitHubFile`, `GitLabFile` and `repo.file(...)`:
 
 ```kotlin
 import com.pambrose.common.util.FileSource

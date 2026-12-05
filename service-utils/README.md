@@ -83,13 +83,13 @@ class MyService(configVals: MyConfig) :
       enabled = true,
       port = 9090,
       path = "metrics",             // a leading slash is optional
-      standardExportsEnabled = true,
+      standardExportsEnabled = true,      // every exporter flag defaults to false
       memoryPoolsExportsEnabled = true,
       garbageCollectorExportsEnabled = true,
       threadExportsEnabled = true,
       classLoadingExportsEnabled = true,
       versionInfoExportsEnabled = true,
-      bufferPoolExportsEnabled = true,    // these three default to false
+      bufferPoolExportsEnabled = true,
       compilationExportsEnabled = true,
       nativeMemoryExportsEnabled = true,  // needs -XX:NativeMemoryTracking=summary (or detail)
       host = "0.0.0.0",                   // a Prometheus server on another host scrapes it...
@@ -315,7 +315,7 @@ A plain scrape gets the Prometheus text format (`Content-Type: text/plain; versi
 ### Configuration
 
 - `data class AdminConfig(enabled: Boolean, port: Int, pingPath: String, versionPath: String, healthCheckPath: String, threadDumpPath: String, host: String? = null, filters: List<Filter> = [])`
-- `data class MetricsConfig(enabled: Boolean, port: Int, path: String, standardExportsEnabled: Boolean, memoryPoolsExportsEnabled: Boolean, garbageCollectorExportsEnabled: Boolean, threadExportsEnabled: Boolean, classLoadingExportsEnabled: Boolean, versionInfoExportsEnabled: Boolean, host: String? = null, bufferPoolExportsEnabled: Boolean = false, compilationExportsEnabled: Boolean = false, nativeMemoryExportsEnabled: Boolean = false, filters: List<Filter> = [])`
+- `data class MetricsConfig(enabled: Boolean, port: Int, path: String, standardExportsEnabled: Boolean = false, memoryPoolsExportsEnabled: Boolean = false, garbageCollectorExportsEnabled: Boolean = false, threadExportsEnabled: Boolean = false, classLoadingExportsEnabled: Boolean = false, versionInfoExportsEnabled: Boolean = false, host: String? = null, bufferPoolExportsEnabled: Boolean = false, compilationExportsEnabled: Boolean = false, nativeMemoryExportsEnabled: Boolean = false, filters: List<Filter> = [])`
 - `data class ZipkinConfig(enabled: Boolean, hostname: String, port: Int, path: String, serviceName: String, scheme: String = "http")`
 
 ## Dependencies

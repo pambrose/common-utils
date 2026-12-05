@@ -265,6 +265,36 @@ class UrlSourceLimitsTests : StringSpec() {
         }
       }
     }
+
+    "Java callers can set every limit on repository sources" {
+      withServers { target, internalHits ->
+        val host = target.removePrefix("http://")
+        val gitHub = GitHubRepo(OwnerType.User, "owner", "repo", scheme = "http://", domainName = host)
+        val gitLab = GitLabRepo(OwnerType.User, "owner", "repo", scheme = "http://", domainName = host)
+        val oneSecond = java.time.Duration.ofSeconds(1)
+        val none = java.time.Duration.ZERO
+        val all = BIG.toLong()
+
+        gitHub.file("main/src/App.kt", oneSecond, oneSecond, oneSecond, all, true).content shouldBe INTERNAL_BODY
+        GitHubFile(gitHub, "main", "src", "App.kt", oneSecond, oneSecond, none, all, true).content shouldBe
+          INTERNAL_BODY
+        GitLabFile(gitLab, "main", "src", "App.kt", oneSecond, oneSecond, oneSecond, all, true).content shouldBe
+          INTERNAL_BODY
+        internalHits.load() shouldBe 3
+
+        shouldThrow<ProtocolException> {
+          gitLab.file("main/src/App.kt", oneSecond, oneSecond, none, all, false).content
+        }
+        shouldThrow<IOException> { gitHub.file("main/big", oneSecond, oneSecond, none, all - 1, false).content }
+        shouldThrow<IOException> {
+          GitHubFile(gitHub, "main", "", "big", oneSecond, oneSecond, none, 1L, false).content
+        }
+        shouldThrow<IOException> {
+          GitLabFile(gitLab, "main", "", "big", oneSecond, oneSecond, none, 1L, false).content
+        }
+        internalHits.load() shouldBe 3
+      }
+    }
   }
 
   private inline fun withServers(block: (target: String, internalHits: AtomicInt) -> Unit) {

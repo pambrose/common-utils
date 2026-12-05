@@ -13,18 +13,8 @@ class MetricsConfigTests : StringSpec() {
   }
 
   private fun defaultValueTests() {
-    "default-style values are correct" {
-      val config = MetricsConfig(
-        enabled = false,
-        port = 8082,
-        path = "metrics",
-        standardExportsEnabled = false,
-        memoryPoolsExportsEnabled = false,
-        garbageCollectorExportsEnabled = false,
-        threadExportsEnabled = false,
-        classLoadingExportsEnabled = false,
-        versionInfoExportsEnabled = false,
-      )
+    "default values are correct" {
+      val config = MetricsConfig(enabled = false, port = 8082, path = "metrics")
       config.enabled shouldBe false
       config.port shouldBe 8082
       config.path shouldBe "metrics"
@@ -36,7 +26,6 @@ class MetricsConfigTests : StringSpec() {
       config.versionInfoExportsEnabled shouldBe false
       // No host, which the metrics server binds as 127.0.0.1.
       config.host shouldBe null
-      // The metric sets added after the first six stay off unless asked for, as before the settings existed.
       config.bufferPoolExportsEnabled shouldBe false
       config.compilationExportsEnabled shouldBe false
       config.nativeMemoryExportsEnabled shouldBe false

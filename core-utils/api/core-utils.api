@@ -39,6 +39,7 @@ public abstract class com/pambrose/common/util/AbstractRepo : com/pambrose/commo
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/pambrose/common/util/OwnerType;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun file (Ljava/lang/String;)Lcom/pambrose/common/util/ContentSource;
 	public fun file (Ljava/lang/String;)Lcom/pambrose/common/util/UrlSource;
+	public final fun file (Ljava/lang/String;Ljava/time/Duration;Ljava/time/Duration;Ljava/time/Duration;JZ)Lcom/pambrose/common/util/UrlSource;
 	public final fun file-EBSBt-s (Ljava/lang/String;JJJJZ)Lcom/pambrose/common/util/UrlSource;
 	public static synthetic fun file-EBSBt-s$default (Lcom/pambrose/common/util/AbstractRepo;Ljava/lang/String;JJJJZILjava/lang/Object;)Lcom/pambrose/common/util/UrlSource;
 	public final fun getDomainName ()Ljava/lang/String;
@@ -153,6 +154,7 @@ public class com/pambrose/common/util/GitHubFile : com/pambrose/common/util/UrlS
 	public fun <init> (Lcom/pambrose/common/util/GitHubRepo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Lcom/pambrose/common/util/GitHubRepo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJJJZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Lcom/pambrose/common/util/GitHubRepo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJJJZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/pambrose/common/util/GitHubRepo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/time/Duration;Ljava/time/Duration;Ljava/time/Duration;JZ)V
 	public final fun getBranchName ()Ljava/lang/String;
 	public final fun getFileName ()Ljava/lang/String;
 	public final fun getRepo ()Lcom/pambrose/common/util/GitHubRepo;
@@ -171,6 +173,7 @@ public class com/pambrose/common/util/GitLabFile : com/pambrose/common/util/UrlS
 	public fun <init> (Lcom/pambrose/common/util/GitLabRepo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Lcom/pambrose/common/util/GitLabRepo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJJJZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Lcom/pambrose/common/util/GitLabRepo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJJJZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/pambrose/common/util/GitLabRepo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/time/Duration;Ljava/time/Duration;Ljava/time/Duration;JZ)V
 	public final fun getBranchName ()Ljava/lang/String;
 	public final fun getFileName ()Ljava/lang/String;
 	public final fun getRepo ()Lcom/pambrose/common/util/GitLabRepo;
