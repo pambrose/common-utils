@@ -175,7 +175,12 @@ class MyService(/* ... */) : GenericService<MyConfig>(/* ... */) {
 
 Out of the box the registry holds `thread_deadlock` and `all_services_healthy`, plus `metrics_service` when
 metrics are enabled. The aggregate check reports unhealthy while any managed service is not `RUNNING`, and names
-the offending services in its message.
+the offending services in its message. It logs each of them at WARN only when the set of services not running
+changes, and at DEBUG on the runs in between, so polling `/healthcheck` while a service stays down (a `FAILED`
+service never recovers) does not add a WARN line per request.
+
+What the admin endpoint shows for a check that throws is described in
+[The Health Check Endpoint](#the-health-check-endpoint).
 
 ### Adding Managed Sub-services
 
@@ -382,7 +387,9 @@ copy of the service list, so a service added afterwards is not managed, is absen
   `io.ktor.server.engine.ShutdownHook` system property is `false`, which turns it off for every Ktor server.
 - **Logging levels**: INFO carries one line per lifecycle milestone, each service running or terminated and all of a
   service's services healthy or stopped, and failures log at WARN or ERROR. Feature setup, such as which features
-  are enabled or disabled and each service added, and the starting and stopping transitions log at DEBUG.
+  are enabled or disabled and each service added, and the starting and stopping transitions log at DEBUG. A failure
+  that every `/healthcheck` request would find again, a check that throws or a service not running, logs at WARN
+  when it appears or changes and at DEBUG while it persists.
 
 ## Zipkin Delivery on Shutdown
 
@@ -406,6 +413,76 @@ reporter fails.
 - The Jetty admin and metrics servers send no `Server` header and no version on error pages. Their error pages
   (HTML, plain text or JSON, as the `Accept` header asks) show only the status code, its reason phrase and the
   request URI: no stack trace, exception class or message, cause, or servlet name.
+
+## The Health Check Endpoint
+
+The admin health check endpoint (`AdminConfig.healthCheckPath`) is served without authentication, so on both variants
+it reports a check that fails with an exception — one that throws, or returns a result built with
+`Result.unhealthy(e)` or `ResultBuilder.unhealthy(e)` — as unhealthy with the message `check failed` and no `error`
+object. Dropwizard's `HealthCheckServlet` would otherwise send the exception's class, message, every stack frame and
+each cause. The check's own `details`, and its `duration` and `timestamp`, are kept. A healthy result, and one a
+check reported unhealthy with its own message (`Result.unhealthy("disk 97% full")`), are sent as they are, and the
+response is still a 500 while any check is unhealthy. For a check that throws an `SQLException`, the entry changes
+from
+
+```json
+"database": {
+  "healthy": false,
+  "message": "Access denied for user 'app'@'10.0.0.5' to jdbc:postgresql://db.internal:5432/prod",
+  "error": {
+    "type": "java.sql.SQLException",
+    "message": "Access denied for user 'app'@'10.0.0.5' to jdbc:postgresql://db.internal:5432/prod",
+    "stack": ["...", "org.eclipse.jetty.ee11.servlet.ServletHolder.handle(ServletHolder.java:754)", "..."],
+    "cause": { "type": "java.io.IOException", "message": "...", "stack": ["..."] }
+  },
+  "duration": 3,
+  "timestamp": "2026-12-05T00:22:25.504-08:00"
+}
+```
+
+to
+
+```json
+"database": {
+  "healthy": false,
+  "message": "check failed",
+  "duration": 3,
+  "timestamp": "2026-12-05T00:22:25.504-08:00"
+}
+```
+
+The exception goes to the server log instead, from the `com.pambrose.common.service.RedactingHealthCheckRegistry`
+logger: at WARN with its stack trace when a check's failure first appears or changes (by the class and message of the
+exception and its causes), at DEBUG while the same failure persists, and at INFO when the check is healthy again. So
+polling the endpoint while a check keeps failing does not add a WARN line per request.
+
+To serve Dropwizard's full output instead, for instance where only trusted clients can reach the admin port, register
+`HealthCheckServlet` on `healthCheckRegistry` at the same path in the servlet block. That block runs after the
+built-in servlets are added, and a servlet added at a path replaces the one already there, whether or not either path
+has a leading slash:
+
+```kotlin
+import io.dropwizard.metrics.servlets.HealthCheckServlet
+
+// GenericService (Jetty)
+init {
+  initServletService {
+    addServlet("/healthcheck", HealthCheckServlet(healthCheckRegistry))   // your AdminConfig.healthCheckPath
+  }
+}
+
+// GenericKtorService (Ktor)
+init {
+  initKtorServletService(
+    servletInit = { addServlet("/healthcheck", HealthCheckServlet(healthCheckRegistry)) },
+  )
+}
+```
+
+`HealthCheckServlet` comes from Dropwizard's Jakarta servlets, which service-utils uses only as an `implementation`
+dependency, so add `io.dropwizard.metrics:metrics-jakarta-servlets`, at the Dropwizard Metrics version service-utils
+brings, to your own dependencies to compile this. Being Dropwizard's own servlet, it logs nothing about a failing
+check; `all_services_healthy` still logs the services not running, as described above.
 
 ## License
 

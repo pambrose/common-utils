@@ -265,6 +265,10 @@ dependencies {
   `_seconds`, `_bytes` or `_total`
 - Keep label cardinality low — never label with user ids, request ids, or timestamps
 - `SamplerGaugeCollector` runs its lambda on the scrape thread, so keep it cheap and non-blocking
+- A `SamplerGaugeCollector` lambda that throws makes the gauge report `NaN` for that scrape; the rest of the scrape
+  is unaffected. The failure is logged with its stack trace at WARN when it follows a success or differs from the
+  previous one (by the class and message of the exception and its causes), and at DEBUG while it repeats, so a broken
+  sampler adds no WARN line per scrape. The next successful sample is logged at INFO
 
 ## License
 

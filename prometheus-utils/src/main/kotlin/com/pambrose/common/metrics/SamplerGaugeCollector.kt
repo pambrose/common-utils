@@ -24,6 +24,7 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
 import io.prometheus.metrics.model.snapshots.MetricFamilyDescriptor
+import kotlin.concurrent.atomics.AtomicReference
 
 /**
  * A Prometheus [Collector] that exposes a gauge metric whose value is obtained by invoking
@@ -44,8 +45,10 @@ import io.prometheus.metrics.model.snapshots.MetricFamilyDescriptor
  * @param labelNames the label names for the metric. Defaults to empty.
  * @param labelValues the label values corresponding to [labelNames]. Defaults to empty.
  * @param registry the registry to register with. Defaults to [PrometheusRegistry.defaultRegistry].
- * @param data a lambda that returns the current gauge value as a [Double]. If it throws, the failure is logged at
- *   WARN and the gauge reports `NaN` for that scrape instead of failing the whole scrape.
+ * @param data a lambda that returns the current gauge value as a [Double]. If it throws, the gauge reports `NaN` for
+ *   that scrape instead of failing the whole scrape. The failure is logged with its stack trace at WARN when it
+ *   follows a success or differs from the previous one (by the class and message of the exception and its causes),
+ *   and at DEBUG while it repeats; the next success is logged at INFO.
  * @throws IllegalArgumentException if [labelNames] and [labelValues] differ in size, if [name] is empty or a label
  *   name is not a valid Prometheus label name (for example one starting with `__`), if a label name is repeated, or
  *   if [registry] already holds a metric whose exposed names collide with this one.
@@ -69,6 +72,10 @@ class SamplerGaugeCollector(
   constructor(name: String, help: String, labelNames: List<String>, labelValues: List<String>, data: () -> Double) :
     this(name, help, labelNames, labelValues, PrometheusRegistry.defaultRegistry, data)
 
+  // The class and message of the exception the sampler last threw, causes included, or null after it last succeeded.
+  // Declared before init, which publishes this collector to the registry, so a scrape can never find it unset.
+  private val lastFailure = AtomicReference<String?>(null)
+
   private val gauge: GaugeWithCallback
 
   init {
@@ -91,10 +98,25 @@ class SamplerGaugeCollector(
   private fun sample(): Double =
     // The callback runs on every Prometheus scrape; a throwing sampler must not abort the whole scrape
     // (taking down every other metric), so guard it and report NaN instead.
-    runCatching { data() }.getOrElse { e ->
+    runCatching { data() }
+      .onSuccess { if (lastFailure.load() != null && lastFailure.exchange(null) != null) logRecovery() }
+      .getOrElse { e ->
+        logFailure(e)
+        Double.NaN
+      }
+
+  // Every scrape runs the sampler, so one that keeps throwing logs its stack trace at WARN only for the first failure
+  // after a success, or when the failure changes, and at DEBUG while it repeats. exchange() is atomic, so of several
+  // scrapes that meet the same new failure at once, only one logs it at WARN.
+  private fun logFailure(e: Throwable) {
+    val signature = generateSequence(e) { it.cause }.take(MAX_SIGNATURE_CAUSES).joinToString(" <- ")
+    if (lastFailure.exchange(signature) != signature)
       logger.warn(e) { "Sampler for metric \"$name\" threw; reporting NaN" }
-      Double.NaN
-    }
+    else
+      logger.debug { "Sampler for metric \"$name\" still throws $signature; reporting NaN" }
+  }
+
+  private fun logRecovery() = logger.info { "Sampler for metric \"$name\" recovered" }
 
   // Registration reads this descriptor to check for name collisions. Without it the registry would skip that check,
   // so it is what lets registration succeed or fail without running the sampler.
@@ -104,5 +126,8 @@ class SamplerGaugeCollector(
 
   private companion object {
     private val logger = KotlinLogging.logger {}
+
+    // How many exceptions of a cause chain a failure's signature covers, which also ends a cyclic chain.
+    private const val MAX_SIGNATURE_CAUSES = 8
   }
 }
