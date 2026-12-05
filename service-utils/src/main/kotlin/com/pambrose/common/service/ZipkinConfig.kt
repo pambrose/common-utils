@@ -40,26 +40,7 @@ data class ZipkinConfig(
   val path: String,
   val serviceName: String,
   val scheme: String = "http",
-) {
-  @Deprecated("Binary compatibility with the constructor that predates scheme", level = DeprecationLevel.HIDDEN)
-  constructor(
-    enabled: Boolean,
-    hostname: String,
-    port: Int,
-    path: String,
-    serviceName: String,
-  ) : this(enabled, hostname, port, path, serviceName, "http")
-
-  @Deprecated("Binary compatibility with the copy that predates scheme", level = DeprecationLevel.HIDDEN)
-  fun copy(
-    enabled: Boolean = this.enabled,
-    hostname: String = this.hostname,
-    port: Int = this.port,
-    path: String = this.path,
-    serviceName: String = this.serviceName,
-  ): ZipkinConfig =
-    copy(enabled = enabled, hostname = hostname, port = port, path = path, serviceName = serviceName, scheme = scheme)
-}
+)
 
 private val zipkinSchemes = setOf("http", "https")
 

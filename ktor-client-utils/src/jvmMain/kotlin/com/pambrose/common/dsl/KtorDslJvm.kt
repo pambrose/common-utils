@@ -49,13 +49,3 @@ fun <T> KtorDsl.blockingGet(
       get(url, setUp, block)
     }
   }
-
-@Deprecated(
-  "Binary compatibility shim for the signature without httpClient and expectSuccess.",
-  level = DeprecationLevel.HIDDEN,
-)
-fun <T> KtorDsl.blockingGet(
-  url: String,
-  setUp: HttpRequestBuilder.() -> Unit = {},
-  block: suspend (HttpResponse) -> T,
-): T = blockingGet(url, null, false, setUp, block)

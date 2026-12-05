@@ -302,8 +302,7 @@ import com.pambrose.common.util.isWindows
   `startSync(java.time.Duration)` / `stopSync(java.time.Duration)` overloads, since the Kotlin `Duration` ones compile
   under mangled names Java cannot call
 - `abstract class GenericIdleService : AbstractIdleService` — the same `startSync` / `stopSync`
-- `fun Service.genericServiceListener(logger: KLogger): Service.Listener` — pass the result to `addListener`. Java
-  callers still see the method from before 5.4.0, declared to return `GuavaDsl.ServiceListenerHelper`, until 6.0.0
+- `fun Service.genericServiceListener(logger: KLogger): Service.Listener` — pass the result to `addListener`
 - `GuavaDsl.serviceManager(services: List<Service>, block: ServiceManager.() -> Unit): ServiceManager`
 - `GuavaDsl.serviceListener(init: ServiceListenerHelper.() -> Unit)`
 - `GuavaDsl.serviceManagerListener(init: ServiceManagerListenerHelper.() -> Unit)`
@@ -329,9 +328,7 @@ This module depends on:
 - Google Guava, an `api` dependency
 - kotlin-logging, an `api` dependency, since `genericServiceListener` takes a `KLogger`
 - kotlinx-coroutines, internally
-- core-utils, as a `runtimeOnly` dependency since 5.4.0: no core-utils type is in this module's API, so it is
-  no longer on a consumer's compile classpath. Depend on core-utils yourself to call it. It is kept on the runtime
-  classpath for code compiled against earlier releases, and 6.0.0 removes it.
+- Not core-utils: depend on it yourself to use it
 
 ## Installation
 

@@ -92,22 +92,6 @@ class MetricsService(
     initBlock(this)
   }
 
-  @Deprecated("Binary compatibility with the constructor that predates host", level = DeprecationLevel.HIDDEN)
-  constructor(
-    port: Int,
-    path: String,
-    initBlock: MetricsService.() -> Unit,
-  ) : this(port, path, null, PrometheusRegistry.defaultRegistry, [], initBlock)
-
-  @Deprecated("Binary compatibility with the constructor that predates filters", level = DeprecationLevel.HIDDEN)
-  constructor(
-    port: Int,
-    path: String,
-    host: String? = null,
-    registry: PrometheusRegistry = PrometheusRegistry.defaultRegistry,
-    initBlock: (MetricsService.() -> Unit) = {},
-  ) : this(port, path, host, registry, [], initBlock)
-
   override fun startUp() {
     server.startOrStop()
     boundPort = server.localPort
@@ -122,11 +106,7 @@ class MetricsService(
       add("path", path.ensureLeadingSlash())
     }
 
-  @Deprecated(
-    "This companion object has no public members. It becomes private in 6.0.0.",
-    level = DeprecationLevel.WARNING,
-  )
-  companion object {
+  private companion object {
     private val logger = KotlinLogging.logger {}
   }
 }

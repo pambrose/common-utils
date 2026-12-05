@@ -75,21 +75,6 @@ class ServletService(
     initBlock(this)
   }
 
-  @Deprecated("Binary compatibility with the constructor that predates host", level = DeprecationLevel.HIDDEN)
-  constructor(
-    port: Int,
-    servletGroup: ServletGroup,
-    initBlock: ServletService.() -> Unit,
-  ) : this(port, servletGroup, null, [], initBlock)
-
-  @Deprecated("Binary compatibility with the constructor that predates filters", level = DeprecationLevel.HIDDEN)
-  constructor(
-    port: Int,
-    servletGroup: ServletGroup,
-    host: String? = null,
-    initBlock: ServletService.() -> Unit = {},
-  ) : this(port, servletGroup, host, [], initBlock)
-
   override fun startUp() {
     server.startOrStop()
     boundPort = server.localPort
@@ -104,11 +89,7 @@ class ServletService(
       add("paths", servletGroup.servletMap.keys.toList())
     }
 
-  @Deprecated(
-    "This companion object has no public members. It becomes private in 6.0.0.",
-    level = DeprecationLevel.WARNING,
-  )
-  companion object {
+  private companion object {
     private val logger = KotlinLogging.logger {}
   }
 }

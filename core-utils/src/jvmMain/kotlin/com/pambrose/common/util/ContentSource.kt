@@ -143,13 +143,6 @@ abstract class AbstractRepo(
     followRedirects: Boolean = false,
   ) = UrlSource(resolve(path), connectTimeout, readTimeout, fetchTimeout, maxBytes, followRedirects)
 
-  @Deprecated("Binary compatibility with the overload that predates the fetch limits", level = DeprecationLevel.HIDDEN)
-  fun file(
-    path: String,
-    connectTimeout: Duration,
-    readTimeout: Duration,
-  ) = file(path, connectTimeout, readTimeout, Duration.INFINITE, Long.MAX_VALUE, false)
-
   // Only a leading scheme makes path a full URL: a "://" further in, as in a query string, is part of a relative path.
   private fun resolve(path: String) = if (URL_SCHEME.containsMatchIn(path)) path else [rawSourcePrefix, path].join()
 
@@ -275,19 +268,6 @@ open class GitHubFile(
     fileName: String,
   ) : this(repo, branchName, srcPath, fileName, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT)
 
-  @Deprecated(
-    "Binary compatibility with the constructor that predates the fetch limits",
-    level = DeprecationLevel.HIDDEN,
-  )
-  constructor(
-    repo: GitHubRepo,
-    branchName: String,
-    srcPath: String,
-    fileName: String,
-    connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
-    readTimeout: Duration = DEFAULT_READ_TIMEOUT,
-  ) : this(repo, branchName, srcPath, fileName, connectTimeout, readTimeout, Duration.INFINITE, Long.MAX_VALUE, false)
-
   override fun toString() = "GitHubFile(repo=$repo, branchName='$branchName', srcPath='$srcPath', fileName='$fileName')"
 }
 
@@ -331,19 +311,6 @@ open class GitLabFile(
     srcPath: String,
     fileName: String,
   ) : this(repo, branchName, srcPath, fileName, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT)
-
-  @Deprecated(
-    "Binary compatibility with the constructor that predates the fetch limits",
-    level = DeprecationLevel.HIDDEN,
-  )
-  constructor(
-    repo: GitLabRepo,
-    branchName: String,
-    srcPath: String,
-    fileName: String,
-    connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
-    readTimeout: Duration = DEFAULT_READ_TIMEOUT,
-  ) : this(repo, branchName, srcPath, fileName, connectTimeout, readTimeout, Duration.INFINITE, Long.MAX_VALUE, false)
 
   override fun toString() = "GitLabFile(repo=$repo, branchName='$branchName', srcPath='$srcPath', fileName='$fileName')"
 }
@@ -439,16 +406,6 @@ open class UrlSource(
     maxBytes,
     followRedirects,
   )
-
-  @Deprecated(
-    "Binary compatibility with the constructor that predates the fetch limits",
-    level = DeprecationLevel.HIDDEN,
-  )
-  constructor(
-    source: String,
-    connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
-    readTimeout: Duration = DEFAULT_READ_TIMEOUT,
-  ) : this(source, connectTimeout, readTimeout, Duration.INFINITE, Long.MAX_VALUE, false)
 
   private val connectTimeoutMillis = connectTimeout.toTimeoutMillis("connectTimeout")
   private val readTimeoutMillis = readTimeout.toTimeoutMillis("readTimeout")

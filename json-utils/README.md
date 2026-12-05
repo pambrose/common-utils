@@ -254,8 +254,7 @@ This module depends on:
 - Kotlin Standard Library
 - core-utils
 - Kotlinx Serialization JSON
-- kotlin-logging, exposed as an `api` dependency on every platform only because the deprecated
-  `JsonElementUtils.logger` is a `KLogger`; it becomes internal again when `JsonElementUtils` is removed
+- kotlin-logging, internally
 
 ## Installation
 

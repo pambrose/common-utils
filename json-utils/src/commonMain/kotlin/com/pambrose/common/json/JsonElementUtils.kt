@@ -580,15 +580,3 @@ private fun StringBuilder.appendEscaped(c: Char) {
 }
 
 private fun Char.unicodeHex() = code.toString(HEX_RADIX).uppercase().padStart(UNICODE_ESCAPE_DIGITS, '0')
-
-/**
- * Formerly the internal logger holder for JSON element utilities.
- *
- * Its [logger] puts kotlin-logging's `KLogger` in this module's public API, so kotlin-logging is an `api`
- * dependency until this object is removed.
- */
-@Deprecated("An internal logger that was never meant to be public API; it will be removed in a future release.")
-object JsonElementUtils {
-  /** The logger formerly used by the JSON element utilities. */
-  val logger = KotlinLogging.logger {}
-}

@@ -58,18 +58,9 @@ class ZipkinReporterService internal constructor(
    */
   constructor(
     url: String,
-    defaultServiceName: String = DEFAULT_SERVICE_NAME,
+    defaultServiceName: String = "unknown",
     initBlock: ZipkinReporterService.() -> Unit = {},
   ) : this(url, defaultServiceName, OkHttpSender.create(url), initBlock)
-
-  @Deprecated(
-    "Binary compatibility with the constructor that predates defaultServiceName",
-    level = DeprecationLevel.HIDDEN,
-  )
-  constructor(
-    url: String,
-    initBlock: ZipkinReporterService.() -> Unit,
-  ) : this(url, DEFAULT_SERVICE_NAME, initBlock)
 
   // The flusher thread holds a batch for up to the message timeout before sending it, and close() waits only its
   // close timeout (1 second by default) for that thread. A shorter message timeout lets the final batch go out
@@ -113,15 +104,8 @@ class ZipkinReporterService internal constructor(
 
   override fun toString() = toStringElements { add("url", shownUrl) }
 
-  @Deprecated(
-    "This companion object has no public members. It becomes private in 6.0.0.",
-    level = DeprecationLevel.WARNING,
-  )
-  companion object {
+  private companion object {
     private val logger = KotlinLogging.logger {}
-
-    // Brave's own default for Tracing.Builder.localServiceName.
-    private const val DEFAULT_SERVICE_NAME = "unknown"
 
     private const val MESSAGE_TIMEOUT_MILLIS = 500L
 

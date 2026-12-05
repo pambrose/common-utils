@@ -1,4 +1,4 @@
-@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction", "SpreadOperator")
+@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction")
 
 package com.pambrose.common.service
 
@@ -6,24 +6,11 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
-import jakarta.servlet.Filter
-import jakarta.servlet.FilterChain
-import jakarta.servlet.ServletRequest
-import jakarta.servlet.ServletResponse
-
-private class PassThroughFilter : Filter {
-  override fun doFilter(
-    request: ServletRequest,
-    response: ServletResponse,
-    chain: FilterChain,
-  ) = chain.doFilter(request, response)
-}
 
 class AdminConfigTests : StringSpec() {
   init {
     valueTests()
     copyTests()
-    legacySignatureTests()
   }
 
   private fun valueTests() {
@@ -92,39 +79,6 @@ class AdminConfigTests : StringSpec() {
       original.enabled shouldBe true
       original.port shouldBe 8080
       copied shouldNotBe original
-    }
-  }
-
-  private fun legacySignatureTests() {
-    // Callers compiled against 5.x link against the constructor and copy that predate filters, and against their
-    // $default bridges.
-    "the pre-filters constructor and copy signatures still link and keep the filters" {
-      val type = AdminConfig::class.java
-      val string = String::class.java
-      val oldParams =
-        arrayOf(Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType, string, string, string, string, string)
-      val marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
-      val base = AdminConfig(true, 8080, "ping", "version", "healthcheck", "threaddump", "127.0.0.1")
-
-      type.getConstructor(
-        *oldParams,
-      ).newInstance(true, 8080, "ping", "version", "healthcheck", "threaddump", "127.0.0.1")
-        .shouldBe(base)
-
-      // Mask bit 6 defaults host.
-      type.getConstructor(*oldParams, Int::class.javaPrimitiveType, marker)
-        .newInstance(true, 8080, "ping", "version", "healthcheck", "threaddump", "ignored", 1 shl 6, null) shouldBe
-        base.copy(host = null)
-
-      val filtered = base.copy(filters = [PassThroughFilter()])
-      type.getMethod("copy", *oldParams)
-        .invoke(filtered, true, 1234, "ping", "version", "healthcheck", "threaddump", "127.0.0.1") shouldBe
-        filtered.copy(port = 1234)
-
-      // Every mask bit but port's (bit 1) takes the receiver's value.
-      type.getMethod($$"copy$default", type, *oldParams, Int::class.javaPrimitiveType, Any::class.java)
-        .invoke(null, filtered, false, 1234, null, null, null, null, null, 0b111_1101, null) shouldBe
-        filtered.copy(port = 1234)
     }
   }
 }

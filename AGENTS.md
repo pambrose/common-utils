@@ -11,15 +11,13 @@ Three modules are Kotlin Multiplatform (KMP): **core-utils**, **json-utils**, an
 JVM, JS, wasmJs, and Native (iOS/macOS/tvOS/watchOS/Linux/Windows). Portable code lives in `src/commonMain`, JVM-bound
 code in `src/jvmMain` (the JVM artifact keeps the full pre-KMP API). All other modules are plain Kotlin/JVM. Most depend
 on core-utils' jvm variant via ordinary project dependencies. json-utils, email-utils, recaptcha-utils,
-script-utils-common (and through it the script-utils-* engines) and service-utils export it as `api`. Since 5.4.0,
-grpc-utils takes it as `implementation`, and guava-utils, redis-utils and zipkin-utils as `runtimeOnly`, because no
-core-utils type is in their public API; only grpc-utils uses it. The other three keep it solely so that code compiled
-against an earlier release still finds it at runtime, until 6.0.0 drops it, and `runtimeOnly` makes the compiler
-check that they don't use it. They declare what they use themselves (kotlin-logging,
-kotlinx-coroutines), as `api` where it is in their API (guava-utils' `KLogger`). jetty-utils, dropwizard-utils,
-prometheus-utils, exposed-utils and ktor-server-utils do not depend on core-utils (they declare kotlin-logging directly
-where they log), and neither does ktor-client-utils. Don't add core-utils to a module for one helper: as `api`, every
-consumer inherits its whole `api` surface.
+script-utils-common (and through it the script-utils-* engines) and service-utils export it as `api`. grpc-utils
+takes it as `implementation`, since no core-utils type is in its public API. guava-utils, redis-utils and zipkin-utils
+do not depend on it, and declare what they use themselves (kotlin-logging, kotlinx-coroutines), as `api` where it is
+in their API (guava-utils' `KLogger`). jetty-utils, dropwizard-utils, prometheus-utils, exposed-utils and
+ktor-server-utils do not depend on core-utils (they declare kotlin-logging directly where they log), and neither does
+ktor-client-utils. Don't add core-utils to a module for one helper: as `api`, every consumer inherits its whole `api`
+surface.
 
 ## Common Development Commands
 
@@ -83,7 +81,8 @@ Run `make help` for a self-documenting list of every target.
   RELEASE_NOTES, README and llms.txt) has merged: `make release-check`, then `make tests`, then a confirmation prompt,
   `make publish-maven-central`, and `make release-tag`, which tags the release commit as the version and pushes the
   tag. A tag on that commit that creating the GitHub release first already made is reused. When the GitHub release
-  doesn't exist yet, it prints the `gh release create` command. It needs the publish targets' prerequisites and a
+  doesn't exist yet, it prints the `gh release create` command. A tag ruleset ("Protect tags") blocks moving or
+  deleting any tag, so fixing a wrong release tag means disabling the ruleset first. It needs the publish targets' prerequisites and a
   logged-in `gh`. It records HEAD as `RELEASE_SHA` when it starts and exports it to every step: `release-check`
   verifies that commit, and the publish and tag steps refuse to run once HEAD has moved off it or the working tree is
   no longer clean, however long `make tests` and the prompt took. Run on its own, `make release-tag` checks against
@@ -237,7 +236,9 @@ delayed. Keep it at 7 or more: zizmor's `dependabot-cooldown` audit fails CI bel
 downloads; `make upgrade-wrapper` fetches the new release's published checksum and passes it to both wrapper runs,
 and a wrapper bump from any other route must update it too. `gradlew` and `gradlew.bat` are text in
 `.gitattributes` (not `binary`), so changes to them show up in diffs and PR reviews. The workflows pin every
-action to a commit SHA with the release in a trailing comment, and every job sets `timeout-minutes`.
+action to a commit SHA with the release in a trailing comment, and every job sets `timeout-minutes`. The repository
+requires the pinning (Actions' `sha_pinning_required`, since 2026-12-05), nested actions included, so a workflow that
+references an action by tag fails. Its default workflow token is read-only, so a job that writes declares it.
 `zizmor.yml` audits the workflows and `dependabot.yml` on every push and pull request, and any finding at the
 default persona fails the job. Findings show as annotations rather than going to code scanning, so the job needs
 only `contents: read`. The zizmor version comes from the pinned action release, so it moves with Dependabot's bumps
@@ -279,7 +280,8 @@ that consumers inherit. It runs on pushes to master and on pull requests, in thr
 - `review` (pull requests only) runs `dependency-review-action`, which fails the pull request if it adds a
   dependency with a known vulnerability. The Gradle graph gives no dependency a scope, which the action reads as
   `runtime`; `fail-on-scopes` lists `unknown` too, so the check cannot quietly pass if GitHub ever reports them as
-  that. For a fork's pull request it falls back to the declared dependencies.
+  that. For a fork's pull request it falls back to the declared dependencies. Since 2026-12-05 it is a required
+  check on master, with `test` and GitGuardian, so renaming the job means updating the branch protection.
 
 The graph covers every configuration, the build classpath and tools' worker classpaths included, so a vulnerable
 dependency of a build plugin or tool raises an alert like a published one. Where the newest release of the plugin or
@@ -584,14 +586,15 @@ All modules use: `com.pambrose.common.*`
 - Versioning policy (the practice since 4.0.0): a minor release stays binary compatible, but may carry
   source-breaking changes, such as a return type becoming nullable or a narrower exception type, each listed
   under "Changed" in the CHANGELOG. A signature is not removed or changed in the ABI dump without a major
-  release: keep the old one as a `@Deprecated(level = DeprecationLevel.HIDDEN)` overload, as
-  `GrpcDsl.server` does. A new property on a public data class changes both its constructor and its generated
-  `copy`, so keep a hidden overload of each (Kotlin allows an explicit `copy` with other parameters), give it the
-  old defaults so its `$default` bridge survives, and add the property last so `componentN` keeps its meaning;
-  `MetricsConfig` shows the pattern, and `MetricsConfigTests` calls the old signatures by reflection. A
-  `HIDDEN` deprecation compiles the declaration as synthetic, which changes its dump line; when the line must stay as
-  it is, as for a narrower return type, keep the old body as a `@PublishedApi internal` function with the old
-  `@JvmName` and mark the new Kotlin-facing one `@JvmSynthetic`, as `genericServiceListener` does. A
+  release: keep the old one as a `@Deprecated(level = DeprecationLevel.HIDDEN)` overload. A new property on a
+  public data class changes both its constructor and its generated `copy`, so keep a hidden overload of each (Kotlin
+  allows an explicit `copy` with other parameters), give it the old defaults so its `$default` bridge survives, and
+  add the property last so `componentN` keeps its meaning; test the old signatures by reflection. A `HIDDEN`
+  deprecation compiles the declaration as synthetic, which changes its dump line; when the line must stay as it is,
+  as for a narrower return type, keep the old body as a `@PublishedApi internal` function with the old `@JvmName`
+  and mark the new Kotlin-facing one `@JvmSynthetic`. 6.0.0 removed every such shim, so the 5.5.0 tag has the
+  last examples (`MetricsConfig` and `MetricsConfigTests`, `GrpcDsl.server`, `genericServiceListener`). A major
+  release removes them, and delivers whatever the deprecations announced for it. A
   declaration that could never be called successfully (for example one that always threw) may be dropped in a
   minor release, with a CHANGELOG note. One deliberate exception: the 5.1.1 patch release dropped
   `DateUtils.toCreated`, which only Canvas Cache used, and the inline two-receiver `with(a, b)`; it is not a precedent

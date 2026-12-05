@@ -217,15 +217,6 @@ object GrpcDsl {
     }
   }
 
-  // The pre-bindAddress signature, kept for binary compatibility; hidden, so source callers resolve to the one above.
-  @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
-  fun server(
-    port: Int = -1,
-    tlsContext: TlsContext = PLAINTEXT_CONTEXT,
-    inProcessServerName: String = "",
-    block: ServerBuilder<*>.() -> Unit,
-  ): Server = server(port, tlsContext, inProcessServerName, null, block)
-
   private fun createNettyServer(
     port: Int,
     bindAddress: String?,

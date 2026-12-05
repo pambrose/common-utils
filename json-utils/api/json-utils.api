@@ -15,11 +15,6 @@ public final class com/pambrose/common/json/JsonDefaults {
 	public final fun getJson ()Lkotlinx/serialization/json/Json;
 }
 
-public final class com/pambrose/common/json/JsonElementUtils {
-	public static final field INSTANCE Lcom/pambrose/common/json/JsonElementUtils;
-	public final fun getLogger ()Lio/github/oshai/kotlinlogging/KLogger;
-}
-
 public final class com/pambrose/common/json/JsonElementUtilsKt {
 	public static final fun booleanValue (Lkotlinx/serialization/json/JsonElement;[Ljava/lang/String;)Z
 	public static final fun booleanValueOrNull (Lkotlinx/serialization/json/JsonElement;[Ljava/lang/String;)Ljava/lang/Boolean;

@@ -12,8 +12,6 @@ public final class com/pambrose/common/dsl/KtorDsl {
 
 public final class com/pambrose/common/dsl/KtorDslJvmKt {
 	public static final fun blockingGet (Lcom/pambrose/common/dsl/KtorDsl;Ljava/lang/String;Lio/ktor/client/HttpClient;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ljava/lang/Object;
-	public static final synthetic fun blockingGet (Lcom/pambrose/common/dsl/KtorDsl;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ljava/lang/Object;
 	public static synthetic fun blockingGet$default (Lcom/pambrose/common/dsl/KtorDsl;Ljava/lang/String;Lio/ktor/client/HttpClient;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun blockingGet$default (Lcom/pambrose/common/dsl/KtorDsl;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/Object;
 }
 

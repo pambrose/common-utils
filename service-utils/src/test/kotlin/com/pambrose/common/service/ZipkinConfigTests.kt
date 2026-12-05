@@ -1,4 +1,4 @@
-@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction", "SpreadOperator")
+@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction")
 
 package com.pambrose.common.service
 
@@ -11,7 +11,6 @@ class ZipkinConfigTests : StringSpec() {
   init {
     valueTests()
     collectorUrlTests()
-    legacySignatureTests()
   }
 
   private fun valueTests() {
@@ -65,27 +64,6 @@ class ZipkinConfigTests : StringSpec() {
           ZipkinConfig(true, "zipkin.example.com", 443, "api/v2/spans", "svc", scheme).collectorUrl
         }.message.orEmpty() shouldContain "ZipkinConfig.scheme"
       }
-    }
-  }
-
-  private fun legacySignatureTests() {
-    // Callers compiled against 5.x link against the constructor and copy that predate scheme, and against copy's
-    // $default bridge.
-    "the pre-scheme constructor and copy signatures still link and keep the scheme" {
-      val type = ZipkinConfig::class.java
-      val string = String::class.java
-      val oldParams = arrayOf(Boolean::class.javaPrimitiveType, string, Int::class.javaPrimitiveType, string, string)
-      val base = ZipkinConfig(true, "zipkin", 9411, "api/v2/spans", "svc")
-
-      type.getConstructor(*oldParams).newInstance(true, "zipkin", 9411, "api/v2/spans", "svc") shouldBe base
-
-      val secure = base.copy(scheme = "https")
-      type.getMethod("copy", *oldParams).invoke(secure, true, "other", 9411, "api/v2/spans", "svc") shouldBe
-        secure.copy(hostname = "other")
-
-      // Every mask bit but hostname's (bit 1) takes the receiver's value.
-      type.getMethod($$"copy$default", type, *oldParams, Int::class.javaPrimitiveType, Any::class.java)
-        .invoke(null, secure, false, "other", 0, null, null, 0b1_1101, null) shouldBe secure.copy(hostname = "other")
     }
   }
 }
