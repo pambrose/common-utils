@@ -18,6 +18,10 @@
 
 package com.pambrose.common.metrics
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContain
@@ -30,12 +34,33 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.prometheus.metrics.model.registry.MetricType
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import org.slf4j.LoggerFactory
+
+// Runs block and returns the events SamplerGaugeCollector logged meanwhile, DEBUG events included.
+private inline fun capturingSamplerLogs(block: () -> Unit): List<ILoggingEvent> {
+  val appender = ListAppender<ILoggingEvent>().apply { start() }
+  val logger = LoggerFactory.getLogger(SamplerGaugeCollector::class.java) as Logger
+  val savedLevel = logger.level
+  logger.level = Level.DEBUG
+  logger.addAppender(appender)
+  try {
+    block()
+  } finally {
+    logger.detachAppender(appender)
+    logger.level = savedLevel
+  }
+  return synchronized(appender) { appender.list.toList() }
+}
+
+// The events logged at level.
+private fun List<ILoggingEvent>.at(level: Level) = filter { it.level == level }
 
 class SamplerGaugeCollectorTests : StringSpec() {
   init {
     collectTests()
     validationTests()
     samplerTests()
+    failureLoggingTests()
     registrationTests()
   }
 
@@ -179,6 +204,50 @@ class SamplerGaugeCollectorTests : StringSpec() {
       // It is still registered: scraping the registry runs the sampler.
       registry.sampleValue("test_sampler_gauge_lazy") shouldBe 7.0
       verify(exactly = 1) { sampler() }
+    }
+  }
+
+  private fun failureLoggingTests() {
+    "a sampler that keeps throwing logs WARN with its stack trace once per failure streak, and DEBUG for repeats" {
+      var failure: Exception? = IllegalStateException("sampler-down")
+      val collector =
+        SamplerGaugeCollector(name = "test_sampler_gauge_streak", help = "h", registry = PrometheusRegistry()) {
+          failure?.let { throw it }
+          1.0
+        }
+      val logged =
+        capturingSamplerLogs {
+          repeat(3) { collector.collect() }
+          failure = null
+          collector.collect().dataPoints[0].value shouldBe 1.0
+          failure = IllegalStateException("sampler-down")
+          repeat(2) { collector.collect() }
+        }
+
+      // One WARN for each streak, each with the stack trace.
+      logged.at(Level.WARN).map { it.throwableProxy?.message } shouldBe ["sampler-down", "sampler-down"]
+      logged.at(Level.WARN).forEach { it.throwableProxy.stackTraceElementProxyArray.isNotEmpty() shouldBe true }
+      logged.at(Level.DEBUG) shouldHaveSize 3
+      logged.at(Level.INFO).map { it.formattedMessage } shouldBe
+        ["Sampler for metric \"test_sampler_gauge_streak\" recovered"]
+    }
+
+    "a sampler whose failure changes logs the new failure at WARN" {
+      var message = "first"
+      val collector =
+        SamplerGaugeCollector(name = "test_sampler_gauge_changing", help = "h", registry = PrometheusRegistry()) {
+          throw IllegalStateException(message)
+        }
+      val logged =
+        capturingSamplerLogs {
+          repeat(2) { collector.collect() }
+          message = "second"
+          repeat(2) { collector.collect() }
+        }
+
+      logged.at(Level.WARN).map { it.throwableProxy?.message } shouldBe ["first", "second"]
+      logged.at(Level.DEBUG) shouldHaveSize 2
+      logged.at(Level.INFO) shouldHaveSize 0
     }
   }
 

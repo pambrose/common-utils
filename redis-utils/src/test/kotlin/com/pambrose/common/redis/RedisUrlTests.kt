@@ -40,6 +40,8 @@ private const val HOST_MSG =
 private const val DATABASE_MSG =
   "Redis URL path must be empty or a database index, such as /3; a '/' in the password must be percent-encoded as %2F"
 private const val PROTOCOL_MSG = "Redis URL protocol must be 2 or 3"
+private const val AT_AFTER_HOST_MSG =
+  "Redis URL has an '@' after the host; a '?' or '#' in the user name or password must be percent-encoded as %3F or %23"
 
 /**
  * Pins which Redis URLs are accepted, how the credentials in one are read, and that the message rejecting one
@@ -52,6 +54,7 @@ class RedisUrlTests : StringSpec() {
     portTests()
     databaseIndexTests()
     protocolTests()
+    unescapedDelimiterTests()
     credentialTests()
   }
 
@@ -215,7 +218,6 @@ class RedisUrlTests : StringSpec() {
         "redis://localhost:6379?protocol=9",
         "redis://localhost:6379/0?protocol=s3cret",
         "redis://localhost:6379?protocol=",
-        "redis://alice:6379?protocol=s3cret@localhost",
       ).forEach { url -> shouldReject(url, PROTOCOL_MSG, "s3cret") }
     }
 
@@ -230,6 +232,52 @@ class RedisUrlTests : StringSpec() {
       ).forEach { (url, protocol) ->
         withClue(url) { RedisUtils.clientConfig(url).redisProtocol shouldBe protocol }
       }
+    }
+  }
+
+  private fun unescapedDelimiterTests() {
+    // An unescaped '#' or '?' ends the authority. When the start of the password is a valid port, URI read the user
+    // name as the host, that start as the port, and moved the real host into the fragment or query, which nothing
+    // checked: the URL passed, and jedis logged "Failed to connect to localhost:1234".
+    "an unescaped '#' or '?' in the password is rejected without repeating any of the url" {
+      listOf(
+        "redis://localhost:1234#rest-of-password@redis.internal:6379",
+        "redis://localhost:1234?rest-of-password@redis.internal:6379",
+        "rediss://localhost:1234#rest-of-password@redis.internal",
+        "redis://localhost:1234/0?rest-of-password@redis.internal:6379",
+        "redis://localhost:1234?protocol=3&rest-of-password@redis.internal:6379",
+      ).forEach { url ->
+        shouldReject(url, AT_AFTER_HOST_MSG, "localhost", "1234", "rest-of-password", "redis.internal")
+      }
+    }
+
+    // URI could not read these as a host and a port, so they got a port message that did not say what was wrong, or,
+    // with a '#' in a user name and no password, passed and connected to the user name as the host.
+    "the message names the unescaped delimiter whatever URI read as the host and port" {
+      listOf(
+        "redis://alice:abc#def@redis.internal:6379",
+        "redis://alice:abc?def@redis.internal:6379",
+        "redis://alice#def@redis.internal",
+        "redis://alice:6379?protocol=s3cret@localhost",
+      ).forEach { url -> shouldReject(url, AT_AFTER_HOST_MSG, "alice", "abc", "def", "s3cret", "redis.internal") }
+    }
+
+    "a query or fragment without an '@' is still accepted" {
+      RedisUtils.clientConfig("redis://alice:s3cret@localhost:6379/2?protocol=3").apply {
+        database shouldBe 2
+        redisProtocol shouldBe RedisProtocol.RESP3
+        password shouldBe "s3cret"
+      }
+      RedisUtils.hostAndPort("redis://localhost:6380?protocol=2") shouldBe HostAndPort("localhost", 6380)
+      RedisUtils.hostAndPort("redis://localhost:6380#primary") shouldBe HostAndPort("localhost", 6380)
+    }
+
+    "an escaped '#' or '?' in the password is decoded" {
+      RedisUtils.clientConfig("redis://alice:1234%23rest%3Fof@redis.internal:6379").apply {
+        password shouldBe "1234#rest?of"
+      }
+      RedisUtils.hostAndPort("redis://alice:1234%23rest%3Fof@redis.internal:6379") shouldBe
+        HostAndPort("redis.internal", 6379)
     }
   }
 

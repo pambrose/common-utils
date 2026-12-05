@@ -170,6 +170,13 @@ any unquoted token as a literal, so `hello`, `007`, `+3` and `0x10` would otherw
 differently on each platform; they throw `SerializationException` instead. `parseJson` accepts `NaN`, `Infinity` and
 `-Infinity`, which kotlinx writes for non-finite doubles.
 
+A `parseJson` error does not repeat the input, which may hold personal data or secrets. kotlinx.serialization's
+parse errors quote the input by default (all of it under 200 characters, 60 characters around the error otherwise),
+so `parseJson` parses with `exceptionsWithDebugInfo = false`: the message gives the offset and what was expected, and
+the `JsonDecodingException`'s `input` is `null`. Only `parseJson(verbose = true)` puts the input in a log, in full,
+at WARN. `JsonDefaults.json` and the `JsonContentUtils` formats keep kotlinx's default, so an error decoding with one
+of them still quotes the input.
+
 JSON cannot represent a non-finite number, though, so `reformatJson`, `toFormattedString` and `toJsonString` throw
 `SerializationException` rather than write one: they encode with kotlinx's default
 `allowSpecialFloatingPointValues = false`, as do all the `JsonContentUtils` formats. That includes valid JSON with a
@@ -231,8 +238,8 @@ in your own `Json { }` block.
 - `fun String.toJsonString(): String` (deprecated; use `reformatJson`)
 - `inline fun <reified T> T.toJsonString(prettyPrint: Boolean = true): String`
 - `inline fun <reified T> T.toJsonElement(): JsonElement` — serializes a value; a `String` becomes a JSON string
-- `fun String.parseJson(verbose: Boolean = false): JsonElement` — parses JSON text; throws `SerializationException`
-  if it is not valid JSON
+- `fun String.parseJson(verbose: Boolean = false): JsonElement` — parses JSON text; throws `SerializationException`,
+  whose message does not repeat the input, if it is not valid JSON
 - `fun String.toJsonElement(verbose: Boolean = false): JsonElement` (deprecated; use `parseJson`)
 
 ### Formats
@@ -280,6 +287,12 @@ Maven consumers must depend on the `-jvm` artifact, since this is a multiplatfor
 - The typed accessors (`stringValue`, `intValue`, `doubleValue`, `booleanValue`) throw
   `IllegalArgumentException` when the value is JSON `null` or has the wrong type. `booleanValue` accepts only
   `true` and `false`.
+- Error messages often end up in logs, and the document's sender chose its keys and values, so a message quotes at
+  most the first 20 characters of a key, value or unquoted token, as a JSON string literal followed by `...` when it
+  was cut. Quotes, backslashes, control characters (CR, LF and the other C0 and C1 controls), the Unicode line and
+  paragraph separators and format characters such as the bidi overrides are escaped (`\n`, `\u2028`), so a message
+  stays on one line and cannot forge a log entry. A missing key's message names the key and at most 10 of the keys
+  present, never a value.
 - `doubleValue`, `doubleValueOrNull` and `isNumber` accept only JSON number syntax, plus `NaN`, `Infinity` and
   `-Infinity`, so every platform gives the same answer. Text such as `1.5f`, `0x10`, ` 1.5 ` or `.5` is not a
   number. A quoted number such as `"2.5"` is still read by `doubleValue`, but `isNumber` is `false` for it.

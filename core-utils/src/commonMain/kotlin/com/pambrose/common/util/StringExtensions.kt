@@ -354,26 +354,81 @@ private const val REGEX_METACHARACTERS = """\^$.|+()[]{}"""
 /**
  * Converts a glob-style pattern (using `*` and `?` wildcards) to a regex pattern string.
  *
- * Extension property on [String]. `*` becomes `.*` and `?` becomes `.`. Every other character matches
- * itself, with the regex metacharacters `\ ^ $ . | + ( ) [ ] { }` escaped.
+ * Extension property on [String]. `*` matches any run of characters other than line terminators, as `.*` does, and
+ * `?` becomes `.`. Every other character matches itself, with the regex metacharacters `\ ^ $ . | + ( ) [ ] { }`
+ * escaped. The result is anchored with `^` and `$`.
+ *
+ * A run of `*`s is written once, and a glob with no segment between two `*`s converts as before (`"a*b"` becomes
+ * `^a.*b$`). Each segment between two `*`s is matched where it first occurs, and a failed match never comes back to
+ * try a later occurrence: for a glob, the first occurrence is always the right one. On the JVM, Native and Wasm the
+ * segment becomes an atomic group (`"*a?b*"` becomes `^(?>.*?a.b).*$`). JavaScript's `RegExp` has no atomic groups,
+ * so on Kotlin/JS it becomes an atomic lookahead followed by a back reference that consumes what it matched
+ * (`^(?=(.*?a.b))\1.*$`), and each such segment is a capturing group, numbered from 1, that holds the text from the
+ * end of the previous segment through the end of this one.
+ *
+ * Matching an n-character subject against an m-character glob therefore takes `O(n * m)` steps, where writing `.*`
+ * for each `*` took about n^k steps to fail for a glob with k `*`s.
  */
 val String.toPattern: String
-  get() =
-    buildString {
+  get() {
+    val segments = split('*')
+    return buildString {
       append('^')
-      this@toPattern.forEach { ch ->
-        when (ch) {
-          '*' -> append(".*")
-          '?' -> append('.')
-          in REGEX_METACHARACTERS -> append('\\').append(ch)
-          else -> append(ch)
-        }
+      appendGlobSegment(segments.first())
+      if (segments.size > 1) {
+        // Empty middle segments come from a run of stars, which matches what a single star does.
+        segments.subList(1, segments.lastIndex)
+          .filter { it.isNotEmpty() }
+          .forEachIndexed { i, segment -> appendFirstOccurrence(segment, i + 1) }
+        append(".*")
+        appendGlobSegment(segments.last())
       }
       append('$')
     }
+  }
+
+// Matches up to and including the first occurrence of the segment, and never backtracks into it. An atomic group is
+// used wherever the engine has one: it adds no capturing group, and the lookahead form fails on the JVM, whose
+// case-insensitive back reference (JDK 17's Pattern.CIBackRef) counts a group's length in chars but steps through it
+// by code points, so a group holding a surrogate pair can read past the end of the input and throw
+// StringIndexOutOfBoundsException.
+private fun StringBuilder.appendFirstOccurrence(
+  segment: String,
+  groupNumber: Int,
+) {
+  if (regexHasAtomicGroups) {
+    append("(?>.*?")
+    appendGlobSegment(segment)
+    append(')')
+  } else {
+    // A lookahead is atomic, and the back reference consumes what it matched. The back reference is always followed
+    // by the next lookahead or by the final .*, never by a literal digit that could extend its group number (\1
+    // followed by 0 reading as \10).
+    append("(?=(.*?")
+    appendGlobSegment(segment)
+    append("))\\")
+    append(groupNumber)
+  }
+}
+
+private fun StringBuilder.appendGlobSegment(segment: String) {
+  segment.forEach { ch ->
+    when (ch) {
+      '?' -> append('.')
+      in REGEX_METACHARACTERS -> append('\\').append(ch)
+      else -> append(ch)
+    }
+  }
+}
 
 /**
- * Converts this glob-style pattern string to a [Regex].
+ * Converts this glob-style pattern string to a [Regex]; see [toPattern] for the conversion.
+ *
+ * Matching takes `O(n * m)` steps for an n-character subject and an m-character glob, so a glob taken from user input
+ * cannot cause catastrophic backtracking. That bound still grows with both lengths, so limit the length of an
+ * untrusted glob and of the text matched against it. A very long glob can also exceed a regex engine's own limits:
+ * on Kotlin/JS, V8 throws a `SyntaxError` on the first match against a glob with around a thousand segments between
+ * `*`s, as it did for around 1,500 `*`s before.
  *
  * @param ignoreCase whether to ignore case when matching (default `false`)
  * @return the compiled [Regex]

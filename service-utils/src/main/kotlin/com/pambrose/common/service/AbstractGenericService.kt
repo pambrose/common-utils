@@ -38,6 +38,7 @@ import io.prometheus.metrics.instrumentation.dropwizard.DropwizardExports
 import io.prometheus.metrics.model.registry.MultiCollector
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import java.io.Closeable
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.time.TimeSource.Monotonic
 
 /**
@@ -100,6 +101,10 @@ abstract class AbstractGenericService<T> protected constructor(
 
   @Volatile
   private var shutDownHook: Thread? = null
+
+  // The services, each with its state, that the all_services_healthy check last found not running, or null while
+  // every one runs.
+  private val lastNotRunning = AtomicReference<Set<Pair<Service.State, Service>>?>(null)
 
   /** Visible for testing: the JVM shutdown hook currently registered for this service, or `null`. */
   internal val registeredShutDownHook: Thread? get() = shutDownHook
@@ -307,21 +312,37 @@ abstract class AbstractGenericService<T> protected constructor(
           "all_services_healthy",
           healthCheck {
             if (serviceManager.isHealthy) {
+              lastNotRunning.store(null)
               Result.healthy()
             } else {
-              val vals =
+              val notRunning =
                 serviceManager
                   .servicesByState()
                   .entries()
                   .filter { it.key !== Service.State.RUNNING }
-                  .onEach { logger.warn { "Incorrect state - ${it.key}: ${it.value}" } }
-                  .map { "${it.key}: ${it.value}" }
-                  .toList()
+                  .map { it.key to it.value }
+              logNotRunning(notRunning)
+              val vals = notRunning.map { (state, service) -> "$state: $service" }
               Result.unhealthy("Incorrect state: ${Joiner.on(", ").join(vals)}")
             }
           },
         )
       }
+  }
+
+  // Each request to the unauthenticated /healthcheck runs all_services_healthy, and a service that never recovers,
+  // such as one that FAILED, would otherwise log a WARN line per request. So the services not running are logged at
+  // WARN only when that set changes, and at DEBUG otherwise; the check's message names them either way. exchange() is
+  // atomic, so of several runs that find the same new set at once, only one logs it at WARN.
+  private fun logNotRunning(notRunning: List<Pair<Service.State, Service>>) {
+    val current = notRunning.toSet()
+    val changed = lastNotRunning.exchange(current) != current
+    notRunning.forEach { (state, service) ->
+      if (changed)
+        logger.warn { "Incorrect state - $state: $service" }
+      else
+        logger.debug { "Incorrect state - $state: $service" }
+    }
   }
 
   private fun registerDropwizardExports() {

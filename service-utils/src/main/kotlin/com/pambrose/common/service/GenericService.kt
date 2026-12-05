@@ -32,6 +32,11 @@ import io.github.oshai.kotlinlogging.KotlinLogging
  *
  * Subclasses should call [initServletService] during initialization to set up the service infrastructure.
  *
+ * The health check endpoint reports a check that fails with an exception as unhealthy with the message
+ * `check failed` and no `error` object: the exception's class, message and stack trace are logged instead of being
+ * sent to unauthenticated clients. A subclass that wants Dropwizard's full output registers
+ * `HealthCheckServlet(healthCheckRegistry)` at [AdminConfig.healthCheckPath] in the `servletInit` block.
+ *
  * @param T The type of the configuration values object.
  * @param configVals The application-specific configuration values.
  * @param adminConfig Configuration for admin endpoints.
@@ -64,7 +69,8 @@ abstract class GenericService<T> protected constructor(
    * [initMetricsAndHealthChecks] to wire up Prometheus metrics, JMX reporting, Zipkin tracing, health checks,
    * and the Guava `ServiceManager`.
    *
-   * @param servletInit An optional block to register additional servlets in the [ServletGroup].
+   * @param servletInit An optional block to register additional servlets in the [ServletGroup]. It runs after the
+   *   built-in servlets are added, so a servlet added at one of their paths replaces that endpoint.
    * @throws IllegalStateException if the service has already been initialized.
    */
   fun initServletService(servletInit: ServletGroup.() -> Unit = {}) {
@@ -76,7 +82,7 @@ abstract class GenericService<T> protected constructor(
             .apply {
               addServlet(pingPath, PingServlet())
               addServlet(versionPath, VersionServlet(versionBlock()))
-              addServlet(healthCheckPath, HealthCheckServlet(healthCheckRegistry))
+              addServlet(healthCheckPath, HealthCheckServlet(RedactingHealthCheckRegistry(healthCheckRegistry)))
               addServlet(threadDumpPath, ThreadDumpServlet())
               servletInit(this)
             }

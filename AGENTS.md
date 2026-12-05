@@ -408,6 +408,10 @@ types are typealiases to the Java ones, so there is nothing to gain from the Jav
 - The mixed common/JVM files (`StringExtensions`, `MiscExtensions`, `MiscFuncs` in core-utils) are split across
   `commonMain` and `jvmMain` using `@file:JvmName` + `@file:JvmMultifileClass` so the compiled JVM facade classes
   (and therefore the published JVM ABI) are unchanged.
+- core-utils' `jsMain`, `wasmJsMain` and `nativeMain` hold only the `actual`s of `internal expect` declarations that
+  let `commonMain` code allow for a platform difference, such as `regexHasAtomicGroups`: JavaScript's `RegExp` has no
+  atomic groups, while Wasm shares Native's regex engine, which does. Keep such declarations `internal`, so they stay
+  out of the ABI dumps.
 - watchOS/tvOS simulator test tasks are disabled (host Xcode lacks those simulator runtimes); Apple coverage
   comes from macOS and iOS simulator test tasks.
 - Put specs for `commonMain` code in `commonTest`, so they run on every platform, not only in `jvmTest`. The

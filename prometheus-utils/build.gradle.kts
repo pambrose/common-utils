@@ -8,5 +8,7 @@ dependencies {
     implementation(libs.prometheus.metrics.instrumentation.jvm)
 
     testImplementation(libs.mockk)
+    // ListAppender, to assert how often SamplerGaugeCollector logs a failing sampler.
+    testImplementation(libs.logback.classic)
     testImplementation(libs.prometheus.metrics.exposition.textformats)
 }

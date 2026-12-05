@@ -27,6 +27,7 @@ import zipkin2.reporter.AsyncReporter
 import zipkin2.reporter.BytesMessageSender
 import zipkin2.reporter.brave.ZipkinSpanHandler
 import zipkin2.reporter.okhttp3.OkHttpSender
+import java.net.URI
 import java.util.concurrent.TimeUnit.MILLISECONDS
 
 /**
@@ -36,10 +37,14 @@ import java.util.concurrent.TimeUnit.MILLISECONDS
  * and provides a factory method for creating [Tracing] instances bound to this reporter. Stopping the
  * service sends the spans still queued before closing the reporter.
  *
+ * [toString], which the service logs at INFO each time it starts and stops, shows only the collector URL's scheme,
+ * host, port and path. A collector that needs a key takes it in the URL, usually in the query string, so the user
+ * info, query and fragment are left out, and a URL that cannot be parsed is shown as `<unparseable URL>`.
+ *
  * @property defaultServiceName The service name [newTracing] uses when none is given.
  */
 class ZipkinReporterService internal constructor(
-  private val url: String,
+  url: String,
   val defaultServiceName: String,
   private val sender: BytesMessageSender,
   initBlock: ZipkinReporterService.() -> Unit = {},
@@ -72,6 +77,9 @@ class ZipkinReporterService internal constructor(
   private val reporter = AsyncReporter.builder(sender).messageTimeout(MESSAGE_TIMEOUT_MILLIS, MILLISECONDS).build()
   private val handler = ZipkinSpanHandler.create(reporter)
 
+  // Only the redacted form is kept; the sender has the full URL.
+  private val shownUrl = redactedUrl(url)
+
   init {
     addListener(genericServiceListener(logger), MoreExecutors.directExecutor())
     initBlock(this)
@@ -103,7 +111,7 @@ class ZipkinReporterService internal constructor(
     }
   }
 
-  override fun toString() = toStringElements { add("url", url) }
+  override fun toString() = toStringElements { add("url", shownUrl) }
 
   @Deprecated(
     "This companion object has no public members. It becomes private in 6.0.0.",
@@ -116,5 +124,26 @@ class ZipkinReporterService internal constructor(
     private const val DEFAULT_SERVICE_NAME = "unknown"
 
     private const val MESSAGE_TIMEOUT_MILLIS = 500L
+
+    private const val UNPARSEABLE_URL = "<unparseable URL>"
+
+    // The URL's scheme, host, port and path, without its user info, query or fragment, any of which can hold a
+    // credential. It never throws: a URL with no scheme or host, or one java.net.URI rejects, becomes a placeholder
+    // that quotes nothing from it. URI reports no host for an authority it cannot read as host[:port], such as a
+    // Docker Compose service name with an underscore, which OkHttp accepts, so that authority is shown without its user
+    // info instead. toASCIIString percent-encodes the non-ASCII characters URI allows in a path.
+    private fun redactedUrl(url: String): String =
+      runCatching {
+        val uri = URI(url)
+        val authority =
+          if (uri.host != null)
+            uri.host + if (uri.port == -1) "" else ":${uri.port}"
+          else
+            uri.rawAuthority?.substringAfterLast('@')
+        if (uri.scheme == null || authority.isNullOrEmpty())
+          UNPARSEABLE_URL
+        else
+          URI("${uri.scheme}://$authority${uri.rawPath.orEmpty()}").toASCIIString()
+      }.getOrDefault(UNPARSEABLE_URL)
   }
 }

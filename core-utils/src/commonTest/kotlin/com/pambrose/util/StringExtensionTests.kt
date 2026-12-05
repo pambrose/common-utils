@@ -456,7 +456,8 @@ class StringExtensionTests : StringSpec() {
 
   private fun patternTests() {
     "pattern match test" {
-      "*st*".toPattern shouldBe "^.*st.*$"
+      // GlobPatternTests covers the pattern a segment between two stars becomes on each platform.
+      "*st*".toPattern shouldBe if (testPlatform == TestPlatform.JS) "^(?=(.*?st))\\1.*$" else "^(?>.*?st).*$"
       "?.*".toPattern shouldBe "^.\\..*$"
 
       "Test.java".contains("*st*".asRegex()) shouldBe true
