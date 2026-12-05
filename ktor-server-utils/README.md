@@ -160,9 +160,9 @@ The servlet's `destroy()` is called when the application stops.
   used for the body and included in the `Content-Type`, as a servlet container reports it. It can't change after
   `getWriter()`. A `Content-Type` header set with `setHeader` or `addHeader` is the content type, as in a
   container: it sets the charset, `getHeader` returns `getContentType()`, and `getHeaderNames()` does not list it.
-  A body sent without a content type, or with one that does not parse, is labeled `application/octet-stream`; the
-  malformed value is logged as a warning. An empty body without a content type, such as a redirect's, gets no
-  `Content-Type`.
+  A body sent without a content type, or with one that does not parse, is labeled `application/octet-stream`; a
+  warning naming the servlet is logged, without the value, which can hold request input. An empty body without a
+  content type, such as a redirect's, gets no `Content-Type`.
 - **Headers:** every value of a multi-valued header is forwarded. The servlet's `Content-Length`,
   `Transfer-Encoding` and `Upgrade` headers are dropped: Ktor sets `Content-Length` from the body it sends and
   rejects the other two.

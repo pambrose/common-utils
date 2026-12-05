@@ -14,6 +14,8 @@ dependencies {
     compileOnlyApi(libs.jakarta.servlet.api)
 
     testImplementation(libs.jakarta.servlet.api)
+    // ListAppender, to assert what a failed servlet call logs.
+    testImplementation(libs.logback.classic)
     testImplementation(libs.ktor.server.cio)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.mockk)

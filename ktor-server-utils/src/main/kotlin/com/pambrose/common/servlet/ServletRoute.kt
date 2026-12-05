@@ -26,14 +26,18 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.application
 import io.ktor.server.routing.route
 import jakarta.servlet.http.HttpServlet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 private val logger = KotlinLogging.logger {}
@@ -48,12 +52,22 @@ private val logger = KotlinLogging.logger {}
  * [KtorServletRequest]/[KtorServletResponse] pair. The servlet's response headers, status code, and
  * body are then forwarded back through the Ktor response pipeline, with the character encoding the servlet
  * used included in the `Content-Type`. A body sent without a content type, or with one that does not parse (which
- * is logged), is labeled `application/octet-stream`; an empty body without a content type gets no `Content-Type`.
+ * is logged as a warning naming the servlet, without the value), is labeled `application/octet-stream`; an empty body
+ * without a content type gets no `Content-Type`.
  * `Content-Length` comes from the body actually sent, and the servlet's `Content-Length`, `Transfer-Encoding` and
  * `Upgrade` headers are dropped. A `1xx`, `204`, `205` or `304` response, which carries no content, is sent without
  * a body (whatever the servlet wrote is dropped), without a `Content-Length` (Ktor gives a `205` a
  * `Content-Length: 0`), and with a `Content-Type` only when the servlet set a valid one. Servlet processing runs on
  * [kotlinx.coroutines.Dispatchers.IO]. The servlet's `destroy()` is called when the application stops.
+ *
+ * When the servlet throws (a [kotlinx.coroutines.CancellationException] included), or sets a header name or value that
+ * HTTP does not allow (one holding CR or LF, for example, in any header or in the content type), the client gets a
+ * `500` with an empty body and none of the servlet's headers, and the failure is logged at ERROR. A thrown exception
+ * is logged with its stack trace; an invalid header is logged by name, without its value. Ktor's default handler would
+ * have sent the exception's message, or the invalid value, as the body. Since the route answers these failures
+ * itself, `StatusPages` exception handlers do not see them, though a status handler for `500` still applies. When the
+ * call itself has been cancelled, its cancellation is rethrown instead, and so is a failure after the response has
+ * been committed, which Ktor logs without sending anything more.
  *
  * @param path the URL path at which the servlet should be mounted
  * @param servlet the Jakarta servlet instance to handle requests
@@ -81,11 +95,34 @@ fun Route.servlet(
     handle {
       val request = KtorServletRequest(call.request, context)
       val response = KtorServletResponse()
-      @Suppress("InjectDispatcher")
-      withContext(Dispatchers.IO) { servlet.service(request, response) }
-      call.respondServletResponse(response, servlet)
+      try {
+        @Suppress("InjectDispatcher")
+        withContext(Dispatchers.IO) { servlet.service(request, response) }
+        call.respondServletResponse(response, servlet)
+      } catch (e: CancellationException) {
+        // withContext hands back a CancellationException the servlet threw without cancelling this call, so it is a
+        // servlet failure like any other. ensureActive rethrows only when this call itself has been cancelled.
+        currentCoroutineContext().ensureActive()
+        call.respondServletFailure(servlet, e)
+      } catch (e: Throwable) {
+        call.respondServletFailure(servlet, e)
+      }
     }
   }
+}
+
+// Answers a call whose servlet threw, or whose response could not be forwarded, with a 500 and no body. Left to Ktor,
+// the failure would get a text/plain 500 holding the exception's message (handleFailure in DefaultEnginePipeline).
+private suspend fun ApplicationCall.respondServletFailure(
+  servlet: HttpServlet,
+  cause: Throwable,
+) {
+  // Once the response is committed, nothing more can be sent: Ktor's own handler then only logs the failure (at DEBUG
+  // for a client that went away) and sends nothing (tryRespondError in DefaultEnginePipeline), so leave it to Ktor.
+  if (response.isCommitted)
+    throw cause
+  logger.error(cause) { "Servlet ${servlet.javaClass.name} failed on ${request.httpMethod.value} ${request.path()}" }
+  respond(HttpStatusCode.InternalServerError)
 }
 
 // Sends the headers, status and body that [servlet] left in [servletResponse].
@@ -93,22 +130,26 @@ private suspend fun ApplicationCall.respondServletResponse(
   servletResponse: KtorServletResponse,
   servlet: HttpServlet,
 ) {
-  servletResponse.getHeaderNames()
-    // Ktor sets Content-Length from the body it sends and rejects the unsafe headers (Transfer-Encoding,
-    // Upgrade), so the servlet's values would be sent twice or fail the call.
-    .filterNot { it.equals(HttpHeaders.ContentLength, ignoreCase = true) || HttpHeaders.isUnsafe(it) }
-    .forEach { name ->
-      servletResponse.getHeaders(name).forEach { value ->
-        response.headers.append(name, value)
-      }
-    }
-  // The servlet's own content type, or null when it set none or set one that does not parse.
+  val headers =
+    servletResponse.getHeaderNames()
+      // Ktor sets Content-Length from the body it sends and rejects the unsafe headers (Transfer-Encoding,
+      // Upgrade), so the servlet's values would be sent twice or fail the call.
+      .filterNot { it.equals(HttpHeaders.ContentLength, ignoreCase = true) || HttpHeaders.isUnsafe(it) }
+      .flatMap { name -> servletResponse.getHeaders(name).map { value -> name to value } }
+  // The servlet's own content type, or null when it set none or set one that does not parse. As in checkHeader, the
+  // warning leaves out the value, which can hold request input, CR LF included.
   val declaredType =
     servletResponse.getContentType()?.let { type ->
       runCatching { ContentType.parse(type) }
-        .onFailure { logger.warn { "Servlet ${servlet.javaClass.name} set a malformed content type: $type" } }
+        .onFailure { logger.warn { "Servlet ${servlet.javaClass.name} set a content type that does not parse" } }
         .getOrNull()
     }
+  // Every header is checked before any is set, so a failure leaves none of them on the 500 sent instead. Ktor would
+  // reject the content type only once the response is committed, when it can no longer send anything at all.
+  headers.forEach { (name, value) -> servlet.checkHeader(name, value) }
+  if (declaredType != null)
+    servlet.checkHeader(HttpHeaders.ContentType, declaredType.toString())
+  headers.forEach { (name, value) -> response.headers.append(name, value) }
   val status = HttpStatusCode.fromValue(servletResponse.status)
   when {
     // RFC 9110 forbids content in these responses, and a Content-Length of 0 on a 304 would misstate the length of
@@ -130,6 +171,21 @@ private suspend fun ApplicationCall.respondServletResponse(
       response.status(status)
       respondBytes(body, servletResponse.bodyContentType(declaredType, body.size))
     }
+  }
+}
+
+// Fails when Ktor would reject the header [name] or its [value], as it does one holding a control character such as CR
+// or LF. Ktor's own exception quotes the value, which can hold request input (a location passed to sendRedirect, for
+// example), so the message names the header but leaves out the value.
+private fun HttpServlet.checkHeader(
+  name: String,
+  value: String,
+) {
+  check(runCatching { HttpHeaders.checkHeaderName(name) }.isSuccess) {
+    "Servlet ${javaClass.name} set a header name that HTTP does not allow"
+  }
+  check(runCatching { HttpHeaders.checkHeaderValue(value) }.isSuccess) {
+    "Servlet ${javaClass.name} set a value that HTTP does not allow for the $name header"
   }
 }
 
