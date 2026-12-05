@@ -21,10 +21,30 @@ import java.util.Random;
 public class MiscJavaFuncs {
   private static final Random random = new Random();
 
+  /**
+   * Returns a random int between 0 (inclusive) and {@code upper} (exclusive).
+   *
+   * <p>It draws from a shared {@link java.util.Random}, which is <b>not cryptographically secure</b>: do not use it
+   * for tokens, IDs, salts or anything else an attacker must not guess. Use {@code randomId()} or
+   * {@code newByteArraySalt()}, which draw from {@link java.security.SecureRandom}, instead.
+   *
+   * @param upper the exclusive upper bound, which must be positive
+   * @return the random value
+   */
   public static int random(int upper) {
     return random.nextInt(upper);
   }
 
+  /**
+   * Returns a random long between 0 (inclusive) and {@code upper} (exclusive).
+   *
+   * <p>It draws from a shared {@link java.util.Random}, which is <b>not cryptographically secure</b>: do not use it
+   * for tokens, IDs, salts or anything else an attacker must not guess. Use {@code randomId()} or
+   * {@code newByteArraySalt()}, which draw from {@link java.security.SecureRandom}, instead.
+   *
+   * @param upper the exclusive upper bound, which must be positive
+   * @return the random value
+   */
   public static long random(long upper) {
     return random.nextLong(upper);
   }

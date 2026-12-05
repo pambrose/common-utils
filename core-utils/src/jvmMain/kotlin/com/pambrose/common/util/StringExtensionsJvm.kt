@@ -34,6 +34,10 @@ fun String.encode(): String = URLEncoder.encode(this, UTF_8)
 /**
  * Computes the MD5 hash of this [String] with an optional string [salt].
  *
+ * **Not for passwords or other security uses.** A single fast digest, salted or not, is not a password hash: store
+ * passwords with a dedicated password-hashing function such as Argon2id, scrypt, bcrypt or PBKDF2. MD5 is also broken
+ * for collision resistance, so use it only for non-adversarial checks such as cache keys.
+ *
  * @param salt the salt string (default empty)
  * @return the hex-encoded MD5 hash
  */
@@ -41,6 +45,9 @@ fun String.md5(salt: String = ""): String = encodedByteArray(this, { salt }, "MD
 
 /**
  * Computes the SHA-256 hash of this [String] with an optional string [salt].
+ *
+ * **Not for passwords.** A single fast digest, salted or not, is not a password hash: store passwords with a
+ * dedicated password-hashing function such as Argon2id, scrypt, bcrypt or PBKDF2.
  *
  * @param salt the salt string (default empty)
  * @return the hex-encoded SHA-256 hash
@@ -50,6 +57,10 @@ fun String.sha256(salt: String = ""): String = encodedByteArray(this, { salt }, 
 /**
  * Computes the MD5 hash of this [String] with a byte array [salt].
  *
+ * **Not for passwords or other security uses.** A single fast digest, salted or not, is not a password hash: store
+ * passwords with a dedicated password-hashing function such as Argon2id, scrypt, bcrypt or PBKDF2. MD5 is also broken
+ * for collision resistance, so use it only for non-adversarial checks such as cache keys.
+ *
  * @param salt the salt bytes
  * @return the hex-encoded MD5 hash
  */
@@ -57,6 +68,9 @@ fun String.md5(salt: ByteArray): String = encodedByteArray(this, salt, "MD5").as
 
 /**
  * Computes the SHA-256 hash of this [String] with a byte array [salt].
+ *
+ * **Not for passwords.** A single fast digest, salted or not, is not a password hash: store passwords with a
+ * dedicated password-hashing function such as Argon2id, scrypt, bcrypt or PBKDF2.
  *
  * @param salt the salt bytes
  * @return the hex-encoded SHA-256 hash
@@ -107,6 +121,10 @@ fun newStringSalt(len: Int = 16): String = randomId(len)
 
 /**
  * Computes an MD5 hash of the given [keys] joined by [separator].
+ *
+ * The join is ambiguous: a key holding the separator hashes the same as two keys, so
+ * `md5Of("a|b", "c") == md5Of("a", "b|c")`. Use it only where the keys cannot contain [separator], and, as with
+ * [md5], never for passwords or where an attacker chooses the keys.
  *
  * @param keys the values to hash
  * @param separator the separator between key values (default `"|"`)

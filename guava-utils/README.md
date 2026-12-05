@@ -257,7 +257,9 @@ val bounded = compressed.unzip(maxBytes = 10_000_000)
 
 `unzip` throws `IllegalArgumentException` when the content is larger than `maxBytes` or when `maxBytes` is
 negative, and an `IOException` such as `ZipException` or `EOFException` when gzip data is corrupt. Empty input
-returns an empty string, and input without the GZIP magic header is returned decoded as UTF-8. It is annotated
+returns an empty string, and input without the GZIP magic header is returned decoded as UTF-8. `maxBytes` counts
+bytes before UTF-8 decoding: the decompressed size for gzip input, and the input's own size for input without the
+header, which is held to the same limit (since 6.0.0; earlier releases returned it at any size). It is annotated
 `@JvmOverloads`, so Java callers get both the no-arg and the `maxBytes` form, and both declare `throws IOException`.
 
 ### Platform Checks

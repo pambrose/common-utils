@@ -147,9 +147,20 @@ class ZipExtensionTests : StringSpec() {
       }
     }
 
-    // maxBytes limits what decompression produces; input that is not gzipped is returned as it is.
-    "maxBytes does not limit input that is not gzipped" {
-      "longer than the limit".toByteArray().unzip(maxBytes = 3) shouldBe "longer than the limit"
+    // SA-015: input without the gzip header was returned at any size, although the KDoc promised the limit.
+    "maxBytes limits input that is not gzipped too" {
+      shouldThrow<IllegalArgumentException> {
+        "longer than the limit".toByteArray().unzip(maxBytes = 3)
+      }.message shouldBe
+        "Content is larger than 3 bytes"
+      shouldThrow<IllegalArgumentException> { ByteArray(5_000_000) { 'a'.code.toByte() }.unzip(maxBytes = 1_000) }
+    }
+
+    "unzip accepts input that is not gzipped up to exactly maxBytes" {
+      "abc".toByteArray().unzip(maxBytes = 3) shouldBe "abc"
+      "plain".toByteArray().unzip() shouldBe "plain"
+      // maxBytes counts bytes, not characters: "é" is two bytes in UTF-8.
+      shouldThrow<IllegalArgumentException> { "é".toByteArray().unzip(maxBytes = 1) }
     }
   }
 
