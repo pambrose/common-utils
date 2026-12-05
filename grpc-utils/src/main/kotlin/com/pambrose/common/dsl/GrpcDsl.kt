@@ -44,21 +44,16 @@ object GrpcDsl {
   private const val MAX_PORT = 65535
   private const val UNENCRYPTED_TRAFFIC = "RPCs and their metadata, credentials included, cross the network unencrypted"
 
-  // The default tlsContext of channel(), which asks for TLS with the JVM default trust store. It is told apart by
-  // identity: it equals PLAINTEXT_CONTEXT, so passing PLAINTEXT_CONTEXT, or any TlsContext without an SslContext,
-  // still asks for plaintext.
-  private val JVM_DEFAULT_TLS = TlsContext(null, false)
-
   /**
    * Builds a [ManagedChannel] using either a Netty transport or an in-process transport.
    *
    * When [inProcessServerName] is non-empty, an in-process channel is created, ignoring [hostName], [port]
    * and [tlsContext]. The retry and authority options apply to both transports.
    *
-   * A Netty channel uses TLS unless [tlsContext] says otherwise. Without a [tlsContext] it verifies the server
-   * against the JVM default trust store, as grpc-java's own `NettyChannelBuilder` does; before 6.0.0 it defaulted
-   * to plaintext. A plaintext channel to a host other than `localhost` or a loopback IP address logs a WARN, since
-   * its RPCs and metadata, credentials included, cross the network unencrypted.
+   * A Netty channel uses TLS unless [tlsContext] says otherwise. Without a [tlsContext] (`null`), it verifies the
+   * server against the JVM default trust store, as grpc-java's own `NettyChannelBuilder` does; before 6.0.0 it
+   * defaulted to plaintext. A plaintext channel to a host other than `localhost` or a loopback IP address logs a
+   * WARN, since its RPCs and metadata, credentials included, cross the network unencrypted.
    *
    * @param hostName the target server hostname (Netty transport only)
    * @param port the target server port (Netty transport only)
@@ -69,8 +64,8 @@ object GrpcDsl {
    *   `defaultServiceConfig(...)`; this flag alone does not add one.
    * @param maxRetryAttempts the maximum number of retry attempts per RPC; a negative value leaves grpc's own
    *   default in place
-   * @param tlsContext the TLS configuration for a Netty channel. Omitted, the channel uses TLS and trusts the
-   *   servers the JVM default trust store trusts. Pass a context from
+   * @param tlsContext the TLS configuration for a Netty channel. Omitted or `null`, the channel uses TLS and trusts
+   *   the servers the JVM default trust store trusts. Pass a context from
    *   [TlsUtils.buildClientTlsContext][com.pambrose.common.utils.TlsUtils.buildClientTlsContext] to trust a
    *   private CA or present a client certificate, or [PLAINTEXT_CONTEXT] (or any [TlsContext] without an
    *   `sslContext`) for a plaintext channel
@@ -86,7 +81,7 @@ object GrpcDsl {
     port: Int = -1,
     enableRetry: Boolean = true,
     maxRetryAttempts: Int = 5,
-    tlsContext: TlsContext = JVM_DEFAULT_TLS,
+    tlsContext: TlsContext? = null,
     overrideAuthority: String = "",
     inProcessServerName: String = "",
     block: ManagedChannelBuilder<*>.() -> Unit,
@@ -138,22 +133,22 @@ object GrpcDsl {
   private fun createNettyChannel(
     hostName: String,
     port: Int,
-    tlsContext: TlsContext,
+    tlsContext: TlsContext?,
   ): NettyChannelBuilder {
     require(hostName.isNotBlank()) {
       "hostName is required for a Netty channel; set inProcessServerName for an in-process one"
     }
     require(port in 0..MAX_PORT) { "port must be in 0..$MAX_PORT for a Netty channel, but was $port" }
-    val security = if (tlsContext === JVM_DEFAULT_TLS) "TLS with the JVM default trust store" else tlsContext.desc()
+    val security = tlsContext?.desc() ?: "TLS with the JVM default trust store"
     logger.info { "Creating connection for gRPC server at $hostName:$port using $security" }
-    val sslContext = tlsContext.sslContext
+    val sslContext = tlsContext?.sslContext
     return NettyChannelBuilder
       .forAddress(hostName, port)
       .also { builder ->
         when {
           // With no SslContext set, grpc builds its own from GrpcSslContexts.forClient(), which verifies the server
           // against the JVM default trust store, as an unconfigured NettyChannelBuilder does.
-          tlsContext === JVM_DEFAULT_TLS -> {
+          tlsContext == null -> {
             builder.useTransportSecurity()
           }
 

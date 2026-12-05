@@ -16,6 +16,7 @@
 
 package com.pambrose.common.service
 
+import com.pambrose.common.util.pluralize
 import com.pambrose.common.util.simpleClassName
 import com.google.common.net.InetAddresses
 import io.github.oshai.kotlinlogging.KLogger
@@ -56,6 +57,6 @@ internal fun KLogger.warnIfEveryInterface(
           "authenticates requests."
       else
         "$listening: any host that can reach the port can send it requests, which pass through its " +
-          "${filters.size} filter${if (filters.size == 1) "" else "s"} first."
+          "${filters.size} ${"filter".pluralize(filters.size)} first."
     }
 }

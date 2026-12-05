@@ -266,10 +266,7 @@ abstract class AbstractGenericService<T> protected constructor(
 
     super.shutDown()
 
-    failures.firstOrNull()?.let { first ->
-      failures.drop(1).forEach(first::addSuppressed)
-      throw first
-    }
+    failures.throwFirst()
   }
 
   override fun close() {
@@ -389,4 +386,15 @@ abstract class AbstractGenericService<T> protected constructor(
 }
 
 // Runs every step, including those after one that throws, and returns what they threw.
-private fun Iterable<() -> Unit>.runEach(): List<Throwable> = mapNotNull { step -> runCatching(step).exceptionOrNull() }
+internal fun Iterable<() -> Unit>.runEach(): List<Throwable> =
+  mapNotNull { step ->
+  runCatching(step).exceptionOrNull()
+}
+
+// Throws the first failure, with the others attached to it as suppressed, when there is one.
+internal fun List<Throwable>.throwFirst() {
+  firstOrNull()?.let { first ->
+    drop(1).forEach(first::addSuppressed)
+    throw first
+  }
+}

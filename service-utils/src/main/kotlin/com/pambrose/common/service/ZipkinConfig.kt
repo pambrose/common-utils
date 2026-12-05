@@ -16,6 +16,8 @@
 
 package com.pambrose.common.service
 
+import com.pambrose.common.util.ensureLeadingSlash
+
 /**
  * Configuration data for connecting to a Zipkin distributed tracing server.
  *
@@ -71,5 +73,5 @@ internal val ZipkinConfig.collectorUrl: String
   get() {
     val normalizedScheme = scheme.lowercase()
     require(normalizedScheme in zipkinSchemes) { "ZipkinConfig.scheme must be http or https, not '$scheme'" }
-    return "$normalizedScheme://$hostname:$port/${path.removePrefix("/")}"
+    return "$normalizedScheme://$hostname:$port${path.ensureLeadingSlash()}"
   }

@@ -83,11 +83,14 @@ PUBLISH_JVMARGS := $(shell sed -n 's/^org\.gradle\.jvmargs=//p' gradle.propertie
 PUBLISH_GRADLE_OPTS := --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=in-process \
 	"-Dorg.gradle.jvmargs=$(PUBLISH_JVMARGS)"
 
-# The commit a release publishes and tags: HEAD when make starts. make release passes it to each of its steps, so
-# release-check verifies this commit, and publish-maven-central and release-tag act only while HEAD is still this commit
-# and the working tree is clean, however long make tests and the confirmation took. Run on their own, they check that
-# against HEAD as it was when they started; pass RELEASE_SHA=<full sha> to name the commit instead.
+# The commit a release publishes and tags: HEAD when make starts. It is exported, so every step make release runs gets
+# the same commit: release-check verifies it, and publish-maven-central and release-tag act only while HEAD is still
+# this commit and the working tree is clean, however long make tests and the confirmation took. Run on their own, they
+# check that against HEAD as it was when they started; pass RELEASE_SHA=<full sha> to name the commit instead.
+ifndef RELEASE_SHA
 RELEASE_SHA := $(shell git rev-parse -q --verify HEAD 2>/dev/null)
+endif
+export RELEASE_SHA
 
 # Shell text that fails, ending its error with $(1), unless HEAD is RELEASE_SHA and the working tree is clean.
 check_release_commit = \
@@ -255,9 +258,7 @@ publish-maven-central: _require-version _check-gpg-env _check-maven-central-env 
 release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail unless this checkout is fit to publish VERSION
 	@case "$(VERSION)" in *SNAPSHOT*|*-rc*|*-beta*|*-alpha*) \
 		echo "ERROR: $(VERSION) is a pre-release; make release publishes final versions" >&2; exit 1;; esac
-	@test -z "$$(git status --porcelain)" \
-		|| { echo "ERROR: the working tree is dirty; commit or stash first" >&2; exit 1; }
-	@$(call check_release_commit,run release-check on a checkout of it)
+	@$(call check_release_commit,release-check verifies a clean checkout of the commit being released)
 	@branch=$$(git rev-parse --abbrev-ref HEAD); [ "$$branch" = "$(RELEASE_BRANCH)" ] \
 		|| { echo "ERROR: releases are cut from $(RELEASE_BRANCH), not $$branch" >&2; exit 1; }
 	@git fetch -q origin $(RELEASE_BRANCH) \
@@ -327,16 +328,16 @@ _confirm-release:
 
 # Each step runs only if the one before it passed, so nothing is published until the checkout passes release-check and
 # make tests, which reruns every check task (lint, ABI, the tests of this host's targets and the coverage floors). Every
-# step is given this run's RELEASE_SHA, so publishing and tagging stop if HEAD has moved off the commit release-check
-# verified, or the working tree has changed, since. release-tag then tags that commit as VERSION and pushes the tag, if a
+# step inherits this run's exported RELEASE_SHA, so publishing and tagging stop if HEAD has moved off the commit
+# release-check verified, or the working tree has changed, since. release-tag then tags that commit as VERSION and pushes the tag, if a
 # GitHub release created first hasn't already. The GitHub release, when there is none yet, is printed as the next step.
 # After a partial release, finish with the remaining targets: release-check refuses a version already published.
 release: ## Gate, test, then publish VERSION to Maven Central (asks first) and tag it
-	$(MAKE) release-check RELEASE_SHA=$(RELEASE_SHA)
+	$(MAKE) release-check
 	$(MAKE) tests
-	@$(MAKE) --no-print-directory _confirm-release RELEASE_SHA=$(RELEASE_SHA)
-	$(MAKE) publish-maven-central RELEASE_SHA=$(RELEASE_SHA)
-	$(MAKE) release-tag RELEASE_SHA=$(RELEASE_SHA)
+	@$(MAKE) --no-print-directory _confirm-release
+	$(MAKE) publish-maven-central
+	$(MAKE) release-tag
 	@prev=$$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null); \
 	echo; \
 	echo "Published $(VERSION) to Maven Central. It can take 10-30 minutes to appear under $(MAVEN_CENTRAL_URL)."; \

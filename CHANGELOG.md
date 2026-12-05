@@ -15,7 +15,8 @@ with the new defaults.
 - grpc-utils: `GrpcDsl.channel` without a `tlsContext` uses TLS, verifying the server against the JVM's default trust
   store, where it used plaintext (SA-029). grpc-java's own builder defaults to TLS, and two all-default services sent
   their RPCs and `authorization` metadata in cleartext. Such a channel calling a plaintext server now fails with
-  `UNAVAILABLE`; pass `tlsContext = PLAINTEXT_CONTEXT` to keep plaintext. `server()` keeps plaintext as its default.
+  `UNAVAILABLE`; pass `tlsContext = PLAINTEXT_CONTEXT` to keep plaintext. The parameter is now nullable, and `null`,
+  its default, asks for this TLS, so a wrapper can pass the default through. `server()` keeps plaintext as its default.
 - service-utils: an admin or metrics server whose `host` is not set (`AdminConfig`, `MetricsConfig`,
   `ServletService`, `MetricsService`, `KtorServletService`) listens on `127.0.0.1` instead of every interface
   (SA-011). Set `host = "0.0.0.0"` where Prometheus or a health checker connects from another host or container.

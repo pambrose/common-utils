@@ -20,7 +20,6 @@ import com.pambrose.common.dsl.JettyDsl
 import com.pambrose.common.dsl.JettyDsl.servletContextHandler
 import jakarta.servlet.DispatcherType
 import jakarta.servlet.Filter
-import org.eclipse.jetty.ee11.servlet.FilterHolder
 import org.eclipse.jetty.ee11.servlet.ServletContextHandler
 import org.eclipse.jetty.server.HttpConnectionFactory
 import org.eclipse.jetty.server.Server
@@ -53,7 +52,7 @@ internal fun jettyServer(
     handler =
       servletContextHandler {
         contextPath = "/"
-        filters.forEach { filter -> addFilter(FilterHolder(filter), "/*", EnumSet.of(DispatcherType.REQUEST)) }
+        filters.forEach { filter -> addFilter(filter, "/*", EnumSet.of(DispatcherType.REQUEST)) }
         servlets()
       }
   }

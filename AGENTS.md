@@ -84,7 +84,7 @@ Run `make help` for a self-documenting list of every target.
   `make publish-maven-central`, and `make release-tag`, which tags the release commit as the version and pushes the
   tag. A tag on that commit that creating the GitHub release first already made is reused. When the GitHub release
   doesn't exist yet, it prints the `gh release create` command. It needs the publish targets' prerequisites and a
-  logged-in `gh`. It records HEAD as `RELEASE_SHA` when it starts and passes it to every step: `release-check`
+  logged-in `gh`. It records HEAD as `RELEASE_SHA` when it starts and exports it to every step: `release-check`
   verifies that commit, and the publish and tag steps refuse to run once HEAD has moved off it or the working tree is
   no longer clean, however long `make tests` and the prompt took. Run on its own, `make release-tag` checks against
   HEAD as it was when it started; `make release-tag RELEASE_SHA=<full sha>` names the commit
@@ -507,8 +507,8 @@ types are typealiases to the Java ones, so there is nothing to gain from the Jav
 - grpc-utils' `GrpcTransportSecurityTests` temporarily sets the `javax.net.ssl.trustStore*` system properties so the
   committed test certificate becomes the JVM default trust store (the JDK rereads them each time a trust manager is
   initialized), and restores them afterwards, which relies on the module's specs not running concurrently in one JVM.
-  `GrpcDsl.channel`'s default `tlsContext` is a private marker compared by identity, so an explicit
-  `PLAINTEXT_CONTEXT` still means plaintext.
+  `GrpcDsl.channel`'s `tlsContext` defaults to `null`, which means TLS with the JVM default trust store, so
+  `PLAINTEXT_CONTEXT` (equal to any `TlsContext` without an `SslContext`) always means plaintext.
 - `ResendWebhookVerificationTests` signs deliveries with the Svix scheme itself (`v1,` and the Base64 HMAC-SHA256 of
   `id.timestamp.body`, keyed by the Base64 part of `whsec_…`); if a resend-java bump changes `Webhooks.verify`, update
   that helper. `RecaptchaConfig`'s `recaptchaExpectedHostnames`, `recaptchaMinScore` and `recaptchaExpectedAction`

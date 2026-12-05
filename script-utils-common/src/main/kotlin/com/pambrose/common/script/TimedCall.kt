@@ -17,7 +17,7 @@
 package com.pambrose.common.script
 
 import io.github.oshai.kotlinlogging.KotlinLogging
-import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlinx.coroutines.CompletableDeferred
@@ -34,15 +34,14 @@ import kotlinx.coroutines.CompletableDeferred
  * @param block the work to run
  */
 internal class TimedCall<T : AutoCloseable, R>(
-  private val instance: T,
+  val instance: T,
   block: (T) -> R,
 ) {
-  private val state = AtomicInt(RUNNING)
-  private val finished = CompletableDeferred<Unit>()
+  // Set by whichever side decides the instance's fate first: the thread when the block finishes, or abandon().
+  private val claimed = AtomicBoolean(false)
 
-  // Written before the thread claims the instance back, so it is set whenever state is FINISHED.
-  @Volatile
-  private var result: Result<R>? = null
+  // Completed before the thread claims the instance, so the outcome is there whenever abandon() returns false.
+  private val finished = CompletableDeferred<Result<R>>()
 
   private val thread =
     Thread({ run(block) }, "script-eval-${threadCount.incrementAndFetch()}").apply { isDaemon = true }
@@ -52,22 +51,18 @@ internal class TimedCall<T : AutoCloseable, R>(
   }
 
   // The block's outcome, once it has finished.
-  val outcome: Result<R> get() = checkNotNull(result) { "The call has not finished" }
+  val outcome: Result<R> get() = finished.getCompleted()
 
   private fun run(block: (T) -> R) {
-    result = runCatching { block(instance) }
-    if (!state.compareAndSet(RUNNING, FINISHED))
+    val _ = finished.complete(runCatching { block(instance) })
+    if (!claimed.compareAndSet(false, true))
       runCatching { instance.close() }.exceptionOrNull()?.let { e ->
         logger.warn(e) { "Failed to close an instance whose evaluation was abandoned" }
       }
-    val _ = finished.complete(Unit)
   }
 
   /** Suspends until the block finishes, and returns its outcome. Cancellable: a cancelled caller stops waiting. */
-  suspend fun await(): Result<R> {
-    finished.await()
-    return outcome
-  }
+  suspend fun await(): Result<R> = finished.await()
 
   /**
    * Abandons the call, unless the block has already finished, and interrupts its thread.
@@ -75,16 +70,12 @@ internal class TimedCall<T : AutoCloseable, R>(
    * @return `true` if the call was abandoned, `false` if the block had already finished, so its outcome is available
    */
   fun abandon(): Boolean =
-    state.compareAndSet(RUNNING, ABANDONED).also { abandoned ->
+    claimed.compareAndSet(false, true).also { abandoned ->
       if (abandoned) thread.interrupt()
     }
 
   private companion object {
     private val logger = KotlinLogging.logger {}
-
-    const val RUNNING = 0
-    const val FINISHED = 1
-    const val ABANDONED = 2
 
     val threadCount = AtomicLong(0)
   }

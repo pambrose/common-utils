@@ -132,24 +132,29 @@ abstract class AbstractEnginePool<T : AbstractEngine>(
   ): R {
     require(timeout.isPositive()) { "timeout must be positive, but was $timeout" }
     val instance = borrow()
-    val call = runCatching { TimedCall(instance, block) }.getOrElse { e -> throw e.also { recycleAfter(instance, it) } }
-    val result = awaitWithin(call, instance, timeout)
+    val call =
+      try {
+        TimedCall(instance, block)
+      } catch (e: Throwable) {
+        recycleAfter(instance, e)
+        throw e
+      }
+    val result = awaitWithin(call, timeout)
     return AutoCloseable { recycle(instance) }.use { result.getOrThrow() }
   }
 
-  // Waits up to [timeout] for [call], which runs on [instance], and returns its outcome. If the timeout expires, or the
-  // caller is cancelled, while the call still runs, the call is abandoned: its place goes back into the pool empty, and
-  // a ScriptTimeoutException, or the cancellation, is thrown. A call that finished meanwhile counts as finished.
+  // Waits up to [timeout] for [call] and returns its outcome. If the timeout expires, or the caller is cancelled, while
+  // the call still runs, the call is abandoned: its place goes back into the pool empty, and a ScriptTimeoutException,
+  // or the cancellation, is thrown. A call that finished meanwhile counts as finished.
   private suspend fun <R> awaitWithin(
     call: TimedCall<T, R>,
-    instance: T,
     timeout: Duration,
   ): Result<R> {
     val outcome =
       try {
         withTimeoutOrNull(timeout) { call.await() }
       } catch (e: CancellationException) {
-        if (call.abandon()) returnSlot(Slot(null)) else recycleAfter(instance, e)
+        if (call.abandon()) returnSlot(Slot(null)) else recycleAfter(call.instance, e)
         throw e
       }
     if (outcome == null && call.abandon()) {
@@ -166,9 +171,13 @@ abstract class AbstractEnginePool<T : AbstractEngine>(
   // fails, the place goes back into the pool still empty, so the next borrower tries again.
   private suspend fun borrow(): T {
     val slot = channel.receive()
-    return slot.instance
-      ?: runCatching { checkNotNull(factory) { "The pool was never populated" }() }
-        .getOrElse { e -> throw e.also { returnSlot(slot) } }
+    slot.instance?.let { return it }
+    try {
+      return checkNotNull(factory) { "The pool was never populated" }()
+    } catch (e: Throwable) {
+      returnSlot(slot)
+      throw e
+    }
   }
 
   // Resets instance and returns it to the pool. An instance whose reset throws is closed instead, and its place goes

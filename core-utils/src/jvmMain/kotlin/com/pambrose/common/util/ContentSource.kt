@@ -464,7 +464,7 @@ open class UrlSource(
       connection.connectTimeout = connectTimeoutMillis
       connection.readTimeout = readTimeoutMillis
       if (connection is HttpURLConnection) connection.instanceFollowRedirects = followRedirects
-      return if (fetchTimeoutMillis == 0) connection.readContent(abandonable = false) else connection.readWithin()
+      return if (fetchTimeoutMillis == 0) connection.readContent() else connection.readWithin()
     }
 
   override val remote = true
@@ -472,7 +472,7 @@ open class UrlSource(
   // Waits for a fetch on a thread of its own, so that a server that trickles its response cannot hold the caller
   // past the deadline. Socket reads ignore interrupts, so the caller cannot simply be interrupted when it passes.
   private fun URLConnection.readWithin(): String {
-    val task = FutureTask { readContent(abandonable = true) }
+    val task = FutureTask { readContent() }
     val worker = Thread(task, "UrlSource fetch").apply { isDaemon = true }
     worker.start()
     return try {
@@ -509,11 +509,11 @@ open class UrlSource(
     }
   }
 
-  private fun URLConnection.readContent(abandonable: Boolean): String {
+  private fun URLConnection.readContent(): String {
     if (this is HttpURLConnection) checkNotRedirected()
     return getInputStream().use { input ->
       if (contentLengthLong > maxBytes) throw tooLarge()
-      readAtMost(input, abandonable)
+      readAtMost(input)
     }.decodeToString()
   }
 
@@ -531,16 +531,14 @@ open class UrlSource(
     }
   }
 
-  // An abandoned fetch, whose worker has been interrupted, stops before its next read.
-  private fun URLConnection.readAtMost(
-    input: InputStream,
-    abandonable: Boolean,
-  ): ByteArray {
+  // A fetch with a fetchTimeout runs on a worker of its own, which is interrupted when the fetch is abandoned, so it
+  // stops before its next read. Without one the fetch runs on the caller's thread, whose interrupt status is left alone.
+  private fun URLConnection.readAtMost(input: InputStream): ByteArray {
     val output = ByteArrayOutputStream()
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var total = 0L
     while (true) {
-      if (abandonable && Thread.currentThread().isInterrupted) {
+      if (fetchTimeoutMillis != 0 && Thread.currentThread().isInterrupted) {
         throw InterruptedIOException("Fetching ${url.withoutSecrets()} was abandoned")
       }
       val count = input.read(buffer)

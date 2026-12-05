@@ -151,14 +151,3 @@ private class InstanceFilterConfig(
 // Destroys filters in reverse order, every one even when another throws, and returns what they threw.
 private fun destroyFilters(filters: List<Filter>): List<Throwable> =
   filters.asReversed().map { filter -> { filter.destroy() } }.runEach()
-
-// Runs every step, including those after one that throws, and returns what they threw.
-private fun List<() -> Unit>.runEach(): List<Throwable> = mapNotNull { step -> runCatching(step).exceptionOrNull() }
-
-// Throws the first failure, with the others suppressed, when there is one.
-private fun List<Throwable>.throwFirst() {
-  firstOrNull()?.let { first ->
-    drop(1).forEach(first::addSuppressed)
-    throw first
-  }
-}
