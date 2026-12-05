@@ -72,12 +72,22 @@ requires; an unencoded `/`, `?` or `#` in a password ends the authority early.
 `pathOf(...)` and `List<String>.toPath()` skip empty elements and strip a leading separator from every element
 after the first, so they never produce doubled separators.
 
-`toPattern` and `asRegex()` treat their receiver as a **glob**, not a regex: `*` becomes `.*`, `?` becomes `.`,
-and every regex metacharacter (`\ ^ $ . | + ( ) [ ] { }`) is escaped so it matches itself. The result is anchored
-with `^` and `$`.
+`toPattern` and `asRegex()` treat their receiver as a **glob**, not a regex: `*` matches any run of characters
+other than line terminators (as `.*` does), `?` matches any one of them (as `.` does), and every regex metacharacter
+(`\ ^ $ . | + ( ) [ ] { }`) is escaped so it matches itself. The result is anchored with `^` and `$`.
+
+Matching takes `O(n * m)` steps for an n-character subject and an m-character glob, so a glob from user input cannot
+cause catastrophic backtracking; writing `.*` for every `*` made `"********b"` take 14 s to fail against 60 `a`s.
+A run of `*`s is written once, and each segment between two `*`s is matched where it first occurs, without coming
+back to try a later one. On the JVM, Native and Wasm that is an atomic group. JavaScript's `RegExp` has none, so on
+Kotlin/JS it is a lookahead and a back reference, and each such segment is also a capturing group there:
+`"*a*b*c".asRegex().find("xaybzc")?.groupValues` is `[xaybzc, xa, yb]` on JS and `[xaybzc]` elsewhere. The cost still
+grows with both lengths, so limit the length of an untrusted glob and of the text matched against it; on Kotlin/JS,
+V8 also rejects a glob with around a thousand segments between `*`s.
 
 ```kotlin
 "*.kt".toPattern                  // "^.*\.kt$"
+"*test*".toPattern                // "^(?>.*?test).*$", and "^(?=(.*?test))\1.*$" on JS
 "a+b".asRegex().matches("a+b")    // true — the '+' is literal
 ```
 
