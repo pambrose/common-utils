@@ -44,14 +44,17 @@ blank, `default` or `user`. Percent-escapes in either are decoded after the user
 
 A `/`, `?`, `#` or `@` in the user name or password must be percent-encoded, as `%2F`, `%3F`, `%23` and `%40`.
 Unescaped, an `@` ends the userinfo too early, and each of the others ends the authority before the host: in
-`redis://alice:123/abc@host`, the host is `alice`, the port `123` and the path `/abc@host`.
+`redis://alice:123/abc@host`, the host is `alice`, the port `123` and the path `/abc@host`, and in
+`redis://alice:123#abc@host` the `@` and the real host end up in the fragment. Such a URL is rejected (see below)
+rather than connecting to `alice:123`.
 
 A URL without a port connects to 6379. A URL that can never work throws `IllegalArgumentException` from every
 function that takes one, before any block runs; it is a configuration error, not a connection failure, so it does
 not take the `null` path described below. That covers a malformed URL, one with no host (such as
 `localhost:6379`, which parses as the scheme `localhost`), a scheme other than `redis` or `rediss`, a port that is
-not a number from 1 to 65535, a path other than `/` or a database index such as `/3` (digits only), and an unknown
-`protocol`. None of these messages repeats any part of the URL, which may hold a password.
+not a number from 1 to 65535, a path other than `/` or a database index such as `/3` (digits only), an unknown
+`protocol`, and an `@` in the query or fragment, where an unescaped `?` or `#` in the userinfo puts it. None of these
+messages repeats any part of the URL, which may hold a password.
 
 ### Short-lived Clients
 

@@ -50,15 +50,17 @@ import redis.clients.jedis.util.JedisURIHelper
  * such as `tls` or `redis+tls`, is rejected rather than connecting without TLS.
  *
  * A URL without a port uses 6379. A URL that can never work (one that is malformed, has no host, has another scheme
- * or a port that is not a number from 1 to 65535, has a path other than a database index such as `/3`, or carries an
- * unknown `protocol`) is a configuration error: every function that takes a URL throws [IllegalArgumentException]
- * for it, rather than treating it as a connection failure. No such message repeats any part of the URL, which may
- * hold a password.
+ * or a port that is not a number from 1 to 65535, has a path other than a database index such as `/3`, carries an
+ * unknown `protocol`, or has an `@` in its query or fragment) is a configuration error: every function that takes a
+ * URL throws [IllegalArgumentException] for it, rather than treating it as a connection failure. No such message
+ * repeats any part of the URL, which may hold a password.
  *
  * Percent-escapes in the user name and password are decoded after the user info is split at its first `:`, so an
  * escaped `%3A` stays in the user name, and a literal `+` stays a `+`. A `/`, `?`, `#` or `@` in either must be
  * percent-encoded (`%2F`, `%3F`, `%23`, `%40`): unescaped, an `@` ends the user info too early, and each of the
- * others ends the authority before the host.
+ * others ends the authority before the host. An unescaped `/` leaves a path that is not a database index, and an
+ * unescaped `?` or `#` leaves the `@` and the real host in the query or fragment, so each such URL is rejected rather
+ * than connecting to the user name as the host.
  */
 object RedisUtils {
   private val logger = KotlinLogging.logger {}
@@ -90,6 +92,9 @@ object RedisUtils {
 
   // RedisProtocol's two versions, RESP2 and RESP3
   private const val INVALID_PROTOCOL_MSG = "Redis URL protocol must be 2 or 3"
+
+  private const val AT_AFTER_HOST_MSG =
+    "Redis URL has an '@' after the host; a '?' or '#' in the user name or password must be percent-encoded as %3F or %23"
 
   private val validPorts = 1..65535
 
@@ -143,6 +148,11 @@ object RedisUtils {
         // The URL, and therefore e's message, can hold a password, so neither is passed on.
         throw IllegalArgumentException("Malformed Redis URL: ${e.reason} at index ${e.index}")
       }
+    // The '@' that ends the user info comes before the host, so one in the query or fragment means an unescaped '?' or
+    // '#' in the user info ended the authority early. URI then reads the user name as the host and, when the start of
+    // the password is a number, that start as the port, so the URL would pass every check below, and the connection
+    // failure that jedis logs would name them. Checked first, since the host and port it reports mean nothing then.
+    require(uri.rawQuery?.contains('@') != true && uri.rawFragment?.contains('@') != true) { AT_AFTER_HOST_MSG }
     // Without a host, as in localhost:6379 (read as scheme "localhost"), Jedis would silently connect to loopback.
     require(!uri.host.isNullOrBlank()) { hostlessUrlMessage(uri) }
     // clientConfig() enables TLS only for rediss, so any other scheme, such as tls, redis+tls or a misspelled

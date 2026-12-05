@@ -18,7 +18,6 @@ package com.pambrose.common.json
 
 import com.pambrose.common.json.JsonDefaults.json
 import com.pambrose.common.util.simpleClassName
-import com.pambrose.common.util.toDoubleQuoted
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -57,7 +56,7 @@ val JsonElement.stringValue get() = nonNullContent
  * @throws IllegalArgumentException if this element is JSON `null`, not a primitive, or not an integer in range
  */
 val JsonElement.intValue: Int
-  get() = nonNullContent.let { it.toJsonIntOrNull() ?: throw NumberFormatException("JSON value \"$it\" is not an Int") }
+  get() = nonNullContent.let { it.toJsonIntOrNull() ?: throw NumberFormatException(notA("an Int", it)) }
 
 /**
  * Returns the [Long] value of this [JsonElement]'s primitive content, for values such as IDs and millisecond
@@ -69,7 +68,7 @@ val JsonElement.intValue: Int
  */
 val JsonElement.longValue: Long
   get() = nonNullContent.let {
-    it.toJsonLongOrNull() ?: throw NumberFormatException("JSON value \"$it\" is not a Long")
+    it.toJsonLongOrNull() ?: throw NumberFormatException(notA("a Long", it))
   }
 
 /**
@@ -82,7 +81,7 @@ val JsonElement.longValue: Long
  */
 val JsonElement.doubleValue: Double
   get() = nonNullContent.let {
-    it.toJsonDoubleOrNull() ?: throw NumberFormatException("JSON value \"$it\" is not a number")
+    it.toJsonDoubleOrNull() ?: throw NumberFormatException(notA("a number", it))
   }
 
 /**
@@ -91,11 +90,16 @@ val JsonElement.doubleValue: Double
  * @throws IllegalArgumentException if this element is JSON `null`, not a primitive, or not `true` or `false`
  */
 val JsonElement.booleanValue
-  get() = nonNullContent.let { requireNotNull(it.toBooleanStrictOrNull()) { "JSON value \"$it\" is not a boolean" } }
+  get() = nonNullContent.let { requireNotNull(it.toBooleanStrictOrNull()) { notA("a boolean", it) } }
 
 // kotlinx's contentOrNull is null for JSON null, whose content is otherwise the string "null".
 private val JsonElement.nonNullContent: String
   get() = requireNotNull(jsonPrimitive.contentOrNull) { "JSON value is null" }
+
+private fun notA(
+  expected: String,
+  content: String,
+) = "JSON value ${content.quotedForMessage()} is not $expected"
 
 private val JsonElement.primitiveContentOrNull: String?
   get() = (this as? JsonPrimitive)?.contentOrNull
@@ -179,7 +183,9 @@ fun JsonElement.getByPath(path: String): JsonElement? = findOrNull(pathSegments(
  *
  * @param keys one or more dot-separated key paths
  * @return the [JsonElement] found by following all keys in sequence
- * @throws IllegalArgumentException if any key is not found
+ * @throws IllegalArgumentException if any key is not found. The message names the key and at most 10 of the keys
+ *   present, never a value, each cut to 20 characters with control and line-separator characters escaped, as are the
+ *   values quoted by the typed accessors' messages.
  */
 operator fun JsonElement.get(vararg keys: String): JsonElement =
   pathSegments(keys).fold(this) { acc, key -> acc.element(key) }
@@ -393,9 +399,15 @@ fun String.toJsonString() = reformatJson()
 inline fun <reified T> T.toJsonString(prettyPrint: Boolean = true) =
   (if (prettyPrint) JsonContentUtils.prettyFormat else JsonContentUtils.rawFormat).encodeToString(this)
 
-/** Default [Json] configuration used by the conversion utilities in this file. */
+/** Default [Json] configuration, used by [toJsonElement]. */
 object JsonDefaults {
-  /** A [Json] instance with defaults encoded, pretty-printing enabled, and two-space indentation. */
+  /**
+   * A [Json] instance with defaults encoded, pretty-printing enabled, and two-space indentation.
+   *
+   * It keeps kotlinx.serialization's default `exceptionsWithDebugInfo`, which is `true` while that option is
+   * experimental, so an error decoding with it quotes the input. [parseJson] does not parse with it, and its errors
+   * leave the input out.
+   */
   val json = Json {
     encodeDefaults = true
     prettyPrint = true
@@ -414,6 +426,12 @@ object JsonDefaults {
  */
 inline fun <reified T> T.toJsonElement() = json.encodeToJsonElement(this)
 
+// Parses caller-supplied JSON text. kotlinx.serialization's exceptionsWithDebugInfo, true by default while it is
+// experimental, puts the input in every parse error (all of it under 200 characters, 60 characters around the error
+// otherwise), and parse errors end up in logs. JsonDefaults.json is public, so it keeps kotlinx's default and a
+// consumer's own decoding with it reports what it always has.
+private val parser = Json { exceptionsWithDebugInfo = false }
+
 /**
  * Parses this [String] as JSON text into a [JsonElement].
  *
@@ -423,13 +441,20 @@ inline fun <reified T> T.toJsonElement() = json.encodeToJsonElement(this)
  * `Infinity` and `-Infinity`, which kotlinx writes for non-finite doubles, are accepted, although [reformatJson],
  * [toFormattedString] and [toJsonString] cannot re-encode them.
  *
- * @param verbose if `true`, logs the full raw input string at WARN level on parse failure. Avoid this
- *   for sensitive payloads, since the input may contain PII or secrets.
+ * The exception's message does not repeat the input, which may hold personal data or secrets and is likely to end up
+ * in a log. kotlinx.serialization quotes the input in its parse errors by default; this function turns that off
+ * (`exceptionsWithDebugInfo = false`), so its message gives the offset, what was expected and at most the one
+ * character found there, and the exception's `input` is `null`. A rejected unquoted token is quoted only as its first
+ * 20 characters, with control and line-separator characters escaped.
+ *
+ * @param verbose if `true`, also logs the full raw input string, line breaks included, at WARN level on parse
+ *   failure. That is the only way this function puts the input in a log: avoid it for untrusted or sensitive
+ *   payloads, since the input may contain PII or secrets.
  * @return the parsed [JsonElement]
  * @throws SerializationException if this string is not valid JSON
  */
 fun String.parseJson(verbose: Boolean = false): JsonElement =
-  runCatching { json.parseToJsonElement(this).also { it.requireJsonLiterals() } }
+  runCatching { parser.parseToJsonElement(this).also { it.requireJsonLiterals() } }
     .onFailure {
       if (verbose)
         logger.warn { "Error parsing JSON: <<\n$this\n>>" }
@@ -463,7 +488,7 @@ private fun JsonElement.requireJsonLiterals() {
 
     is JsonPrimitive -> {
       if (!isString && content != "true" && content != "false" && !jsonNumber.matches(content))
-        throw SerializationException("Unexpected unquoted token '${content.take(20)}' in JSON input")
+        throw SerializationException("Unexpected unquoted token ${content.quotedForMessage()} in JSON input")
     }
   }
 }
@@ -500,18 +525,61 @@ private fun JsonElement.toAny(): Any? =
   }
 
 // The message names the key and a few of the keys that are present, never the document's content: serializing it
-// costs time on every miss, and it may hold personal data that would end up in logs.
+// costs time on every miss, and it may hold personal data that would end up in logs. Each key is quoted by
+// quotedForMessage: whoever wrote the document chose its keys, and the caller may have taken the one it asked for from
+// a request.
 internal fun JsonElement.element(key: String) =
   elementOrNull(key) ?: throw IllegalArgumentException(
     jsonObject.keys.let { keys ->
-      val shown = keys.joinToString(", ", "[", "]", MAX_KEYS_SHOWN, "... (${keys.size} keys)") { it.toDoubleQuoted() }
-      """JsonElement key "$key" not found; available keys: $shown"""
+      val shown =
+        keys.joinToString(", ", "[", "]", MAX_KEYS_SHOWN, "... (${keys.size} keys)") { it.quotedForMessage() }
+      "JsonElement key ${key.quotedForMessage()} not found; available keys: $shown"
     },
   )
 
 private const val MAX_KEYS_SHOWN = 10
 
 private fun JsonElement.elementOrNull(key: String) = jsonObject[key]
+
+// The most characters of a key, value or token that an error message quotes.
+private const val MAX_QUOTED_CHARS = 20
+
+private const val HEX_RADIX = 16
+
+private const val UNICODE_ESCAPE_DIGITS = 4
+
+private val escapedCategories =
+  setOf(CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR)
+
+// Quotes a key, value or token for an error message, which is likely to be logged. It keeps at most the first
+// MAX_QUOTED_CHARS characters, marking a cut with "..." after the closing quote, and escapes each character that
+// could end the quote or the log line, or hide what follows: the quote and the backslash, every C0 and C1 control
+// (CR, LF and NEL among them) and DEL, the Unicode line and paragraph separators, and format characters such as the
+// bidi overrides. The result is a JSON string literal on one line, which cannot forge a log entry.
+private fun String.quotedForMessage(): String {
+  // A cut between the two halves of a surrogate pair would leave half a character.
+  val cut = MAX_QUOTED_CHARS.coerceAtMost(length)
+  val end = if (cut < length && this[cut - 1].isHighSurrogate()) cut - 1 else cut
+  return buildString {
+    append('"')
+    for (i in 0 until end) appendEscaped(this@quotedForMessage[i])
+    append('"')
+    if (end < this@quotedForMessage.length) append("...")
+  }
+}
+
+private fun StringBuilder.appendEscaped(c: Char) {
+  when {
+    c == '"' || c == '\\' -> append('\\').append(c)
+    c == '\n' -> append("\\n")
+    c == '\r' -> append("\\r")
+    c == '\t' -> append("\\t")
+    c.isISOControl() || c.category in escapedCategories -> append('\\').append('u').append(c.unicodeHex())
+    else -> append(c)
+  }
+}
+
+private fun Char.unicodeHex() = code.toString(HEX_RADIX).uppercase().padStart(UNICODE_ESCAPE_DIGITS, '0')
 
 /**
  * Formerly the internal logger holder for JSON element utilities.
