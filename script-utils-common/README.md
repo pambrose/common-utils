@@ -7,7 +7,8 @@ and context resets, fixed-size pools of those engines, and a best-effort guard a
 
 ### Engines
 
-- **`AbstractEngine(extension)`**: resolves a JSR 223 engine by file extension and is `Closeable`
+- **`AbstractEngine(extension)`**: resolves a JSR 223 engine by file extension and is `Closeable`; a subclass that
+  creates its engine itself passes it to the protected `AbstractEngine(scriptEngine)` constructor instead
 - **`AbstractScript`**: named variable bindings with type parameters, generated declarations, and context resets
 - **`AbstractExprEvaluator`**: evaluates a single expression as a `Boolean` or as an arbitrary value
 
@@ -16,6 +17,8 @@ and context resets, fixed-size pools of those engines, and a best-effort guard a
 - **`AbstractEnginePool`**: the shared fixed-size pool, built on a coroutine `Channel`
 - **`AbstractScriptPool`**: a pool of `AbstractScript` instances, reset with `resetForReuse` on return
 - **`AbstractExprEvaluatorPool`**: a pool of evaluators, with `eval` and `blockingEval`
+- **Timed evaluations**: `eval(expr, timeout)`, `blockingEval(expr, timeout)` and `eval(timeout) { }` run the script on
+  a thread of their own, interrupt it when the timeout expires, and replace its instance (`ScriptTimeoutException`)
 
 ### Utilities
 
@@ -35,6 +38,11 @@ import com.pambrose.common.script.AbstractEngine
 class MyEngine : AbstractEngine("kts")
 ```
 
+A subclass that needs an engine the lookup cannot give it, such as a subclass of the registered engine, creates the
+engine itself and passes it to the protected `AbstractEngine(scriptEngine)` constructor (`AbstractScript` has a matching
+`AbstractScript(scriptEngine, nullGlobalContext)`). `JavaScript` does this, to close the compiler's file manager after
+every compilation.
+
 It is `Closeable`, and `close()` does nothing unless a subclass overrides it — `PythonScript` does, because the Jython
 engine holds resources; the Kotlin and Java engines do not.
 
@@ -42,7 +50,7 @@ The engine itself is available to subclasses as the protected `scriptEngine`. Th
 `@Deprecated`: using it directly bypasses the variable bindings and context resets these classes manage.
 
 Every evaluation runs `checkCode(code)` first. The default rejects literal JVM-termination calls with `ScriptGuards`;
-subclasses override it to add checks for their language:
+subclasses override it to add checks for their language, such as a house rule against `while` loops:
 
 ```kotlin
 import com.pambrose.common.script.AbstractExprEvaluator
@@ -54,6 +62,11 @@ class GuardedEvaluator : AbstractExprEvaluator("kts") {
   }
 }
 ```
+
+A check like this catches mistakes in code you trust; it is **not** a security boundary. Matching text cannot restrict
+what a program does: this one is bypassed by `repeat`, `for`, recursion or `generateSequence`, and it also rejects a
+harmless `"while"` inside a string literal. Never rely on `checkCode` to make untrusted code safe to run (see
+[Security Considerations](#security-considerations)).
 
 ### Adding Variables
 
@@ -161,12 +174,25 @@ eagerly in their `init` block with `populate { }`; if creating one fails, the in
 any failure to close one is attached to the original exception as a suppressed exception — before it propagates.
 
 Borrowing suspends until an instance is free, and the instance is reset and returned even when the block throws. If
-the reset itself throws, the instance is still returned, and the reset's exception propagates to the borrower.
+the reset itself throws, the instance is closed instead of returned, since it may still hold what the reset failed to
+clear, and the reset's exception propagates to the borrower. The pool does not shrink: the next borrower to take that
+place gets a fresh instance from the factory given to `populate`. If creating it throws, that borrower gets the
+exception and the place stays empty for the next borrower to try again, so even a pool of one never waits for an
+instance that is gone.
+
 `AbstractScriptPool` resets every returned instance with `resetForReuse`, so no borrower sees the previous borrower's
 variables. `AbstractExprEvaluatorPool` resets an evaluator with `resetContext` only once it has been returned
 `resetEvery` times, so until then a top-level declaration an expression makes, such as `val y = 1; y > 0`, stays
-visible to the evaluator's later borrowers. An instance handed to a borrower that is cancelled before it resumes goes
-back into the pool rather than being lost, so a cancellation cannot shrink the pool.
+visible to the evaluator's later borrowers. A reset isolates variables and declarations, not the interpreter's own
+state or the JVM's: each Jython engine keeps its `PySystemState` (`sys.modules` and the attributes of loaded modules),
+and static fields, system properties and all other JVM-wide state outlive a reset in every engine. A value one
+borrower stores as `string.cached_key` in Jython can be read by the next.
+
+Only the wait to borrow is cancellable. The block runs on the borrower's own thread, so once it starts, neither
+`withTimeout` nor cancelling the borrower can stop it: it runs to completion and holds its instance until then. A
+borrower that is cancelled while it waits takes nothing from the pool, and an instance handed to a borrower that is
+cancelled before it resumes goes back into the pool rather than being lost. To stop a script that runs too long, use a
+[timed evaluation](#timeouts).
 
 `close()` closes the pool and the instances it holds; an instance still borrowed is closed when it is returned, and
 later borrows throw `ClosedReceiveChannelException`. Every instance the pool holds is closed even when closing one
@@ -186,6 +212,48 @@ class MyEvaluatorPool(size: Int) : AbstractExprEvaluatorPool<PythonExprEvaluator
   }
 }
 ```
+
+### Timeouts
+
+The timed overloads run the script on a thread of their own and wait at most `timeout` for it; the wait to borrow an
+instance does not count toward it:
+
+```kotlin
+import com.pambrose.common.script.KotlinExprEvaluatorPool
+import com.pambrose.common.script.KotlinScriptPool
+import com.pambrose.common.script.ScriptTimeoutException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.runBlocking
+
+val evaluators = KotlinExprEvaluatorPool(size = 4)
+val scripts = KotlinScriptPool(size = 4, nullGlobalContext = false)
+
+runBlocking {
+  try {
+    evaluators.eval("1 > 0", 5.seconds)
+    scripts.eval(5.seconds) {
+      add("x", 40)
+      eval("x + 2")
+    }
+  } catch (e: ScriptTimeoutException) {
+    // the script ran for more than 5 seconds
+  }
+}
+
+evaluators.blockingEval("1 > 0", 5.seconds)   // from a non-suspending context
+```
+
+When the timeout expires, the script's thread is interrupted, its instance is taken out of the pool for good — a fresh
+instance takes its place — and the call throws `ScriptTimeoutException`, a `ScriptException`. Cancelling the caller
+while the script runs stops it the same way, except that the cancellation propagates. `Duration.INFINITE` lets the
+script run as long as it likes while still letting a cancelled caller stop it. A non-positive timeout throws
+`IllegalArgumentException`.
+
+The interrupt is all the pool can do: an engine or a script that ignores it keeps its thread running until the script
+returns, if it ever does, and the discarded instance is closed then. Java's `Thread.sleep` and Jython's `time.sleep`
+end on an interrupt; a busy loop such as `while (true) {}` does not, so it keeps a thread and a CPU busy for good.
+Timeouts bound how long a caller waits, not what a script can do (see
+[Security Considerations](#security-considerations)).
 
 ### Guards
 
@@ -225,6 +293,7 @@ left as they are, since `ScriptEngineManager` gives the same ones to every engin
 
 ### `AbstractEngine(extension: String) : Closeable`
 
+- `protected constructor(scriptEngine: ScriptEngine)` — wraps an engine the subclass created itself
 - `protected val scriptEngine: ScriptEngine` — throws `ScriptException` if no engine matches `extension`
 - `val engine: ScriptEngine` — **deprecated**; bypasses the managed bindings and context resets
 - `protected open fun checkCode(code: String)` — defaults to `ScriptGuards.checkNoJvmExit(code)`
@@ -232,6 +301,7 @@ left as they are, since `ScriptEngineManager` gives the same ones to every engin
 
 ### `AbstractScript(extension: String, nullGlobalContext: Boolean) : AbstractEngine`
 
+- `protected constructor(scriptEngine: ScriptEngine, nullGlobalContext: Boolean)`
 - `open fun add(name: String, value: Any, vararg types: KType)`
 - `open fun params(name: String, types: Array<out KType> = ...): String`
 - `fun resetContext(nullGlobalContext: Boolean)`
@@ -252,21 +322,27 @@ left as they are, since `ScriptEngineManager` gives the same ones to every engin
 ### `AbstractEnginePool<T : AbstractEngine>(size: Int) : Closeable`
 
 - `val size: Int`, `val isEmpty: Boolean`
-- `protected abstract fun reset(instance: T)`
-- `protected fun populate(factory: () -> T)`
+- `protected abstract fun reset(instance: T)` — an instance whose reset throws is closed and replaced
+- `protected fun populate(factory: () -> T)` — the pool keeps `factory` to replace discarded instances
 - `protected suspend fun <R> withInstance(block: (T) -> R): R`
+- `protected suspend fun <R> withInstance(timeout: Duration, block: (T) -> R): R`
 - `override fun close()`
 
 ### `AbstractScriptPool<T : AbstractScript>(size: Int, nullGlobalContext: Boolean)`
 
 - `suspend fun <R> eval(block: T.() -> R): R`
+- `suspend fun <R> eval(timeout: Duration, block: T.() -> R): R`
 
 ### `AbstractExprEvaluatorPool<T : AbstractExprEvaluator>(size: Int, resetEvery: Int)`
 
 - `constructor(size: Int)` — resets each evaluator's context on every return (`resetEvery = 1`)
 - `val resetEvery: Int` — how many times an evaluator is returned between resets of its context; must be positive
-- `suspend fun eval(expr: String): Boolean`
-- `fun blockingEval(expr: String): Boolean`
+- `suspend fun eval(expr: String): Boolean`, `suspend fun eval(expr: String, timeout: Duration): Boolean`
+- `fun blockingEval(expr: String): Boolean`, `fun blockingEval(expr: String, timeout: Duration): Boolean`
+
+### `ScriptTimeoutException(message: String) : ScriptException`
+
+- Thrown by a timed evaluation that does not finish in time
 
 ### `ScriptGuards`
 
@@ -318,8 +394,10 @@ dependencies {
   hint, not something to rely on for correctness.
 - `blockingEval` blocks the calling thread until an evaluator is free. Do not call it more than `size` times
   concurrently, or from a context that already holds the pool's only evaluator, or it can deadlock.
-- The engine is resolved through `ScriptEngineManager`, so the engine implementation must be on the classpath and must
-  register a `ScriptEngineFactory` in `META-INF/services`.
+- A timed evaluation runs its script on a new daemon thread named `script-eval-<n>`, which inherits the caller's
+  context class loader but not its other thread-local state.
+- The engine is resolved through `ScriptEngineManager`, unless a subclass passes its own, so the engine implementation
+  must be on the classpath and must register a `ScriptEngineFactory` in `META-INF/services`.
 
 ## Thread Safety
 
@@ -331,6 +409,21 @@ dependencies {
   instance is used by one borrower at a time
 
 ## Security Considerations
+
+⚠️ **Nothing in these modules is a security sandbox.** A script runs in the host JVM with the host's full privileges.
+
+- **Evaluating text is running a program.** An evaluator runs whatever code it is given, so building that code from
+  user data is code injection: `pool.eval("\"$userName\" == \"admin\"")` lets a `userName` that closes the string
+  literal run code of its own. An expression evaluator takes nothing but code, so pass data to a script instead: bind
+  it with `add` on a `KotlinScript`, `PythonScript` or `JavaScript`, or on one borrowed from their pools, and refer to
+  it by name in fixed code
+- **`checkCode` overrides are not a boundary.** A deny-list of words or patterns cannot restrict what a program does;
+  see the `GuardedEvaluator` caveat above
+- **Pool resets are not isolation.** They clear variables and declarations, not interpreter or JVM state, so borrowers
+  that must not see each other's data need pools, or JVMs, of their own
+- **Timeouts are not containment.** A timed evaluation interrupts its script, but a script that ignores interrupts keeps
+  running on its thread
+- Untrusted scripts belong in a separate process or JVM with a restrictive policy — never in the host JVM
 
 ⚠️ **`ScriptGuards` is NOT a security sandbox.**
 

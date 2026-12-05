@@ -14,7 +14,8 @@ Built on [java-scriptengine](https://github.com/eobermuhlner/java-scriptengine) 
 - **`import(clazz)`**: adds an `import` declaration to generated source, by canonical name so nested classes work
   (`addImport(clazz)` is the same, for Java callers, since `import` is a Java keyword)
 - **`assignIsolation(isolation)`**: selects the classloader isolation used by the engine
-- **`JavaScriptPool`**: a fixed-size pool of pre-created `JavaScript` instances
+- **`JavaScriptPool`**: a fixed-size pool of pre-created `JavaScript` instances, with an optional timeout that
+  interrupts a runaway script
 
 ## Usage Examples
 
@@ -202,8 +203,28 @@ pool.close()
 ```
 
 `size` must be positive. Instances are created eagerly, and a returned instance is reset for the next borrower: its
-context, its variables, its imports, and its isolation level all go back to their defaults. Closing the pool closes
-its instances, and later borrows throw `ClosedReceiveChannelException`.
+context, its variables, its imports, and its isolation level all go back to their defaults. If a reset throws, the
+instance is closed and a fresh one takes its place. A reset does not touch JVM-wide state: static fields and system
+properties a script changes stay changed for the next borrower. Closing the pool closes its instances, and later
+borrows throw `ClosedReceiveChannelException`.
+
+`pool.eval { }` runs the block on the caller's thread, so it cannot be stopped once it starts: `withTimeout` or
+cancelling the caller bounds only the wait for an instance. `pool.eval(timeout) { }` runs the block on a thread of its
+own, and if it does not finish within `timeout` — compiling included, waiting for an instance not — interrupts it,
+takes the instance out of the pool for good, puts a fresh one in its place, and throws `ScriptTimeoutException`:
+
+```kotlin
+import kotlin.time.Duration.Companion.seconds
+
+runBlocking {
+  pool.eval(5.seconds) {
+    add("x", 40)
+    eval("x + 2")
+  }   // 42, or ScriptTimeoutException after 5 seconds
+}
+```
+
+A script that ignores the interrupt, such as a busy loop, keeps its thread running until it returns, if it ever does.
 
 ## API Reference
 
@@ -223,6 +244,8 @@ its instances, and later borrows throw `ClosedReceiveChannelException`.
 ### `JavaScriptPool(size: Int, nullGlobalContext: Boolean = false) : AbstractScriptPool<JavaScript>`
 
 - `suspend fun <R> eval(block: JavaScript.() -> R): R`
+- `suspend fun <R> eval(timeout: Duration, block: JavaScript.() -> R): R` — throws `ScriptTimeoutException` if `block`
+  does not finish within `timeout`
 - `val size: Int`, `val isEmpty: Boolean`, `fun close()`
 
 ## Dependencies
@@ -272,6 +295,10 @@ dependencies {
   keeps a name from injecting code into the generated class.
 - Variables added after an evaluation are bound before the next one, so `add` and `eval` can be interleaved freely.
 - `eval` and `evalScript` return `null` when the script evaluates to `null`.
+- java-scriptengine 2.0.0 opens a compiler file manager for every compilation and never closes it, so each evaluation
+  would keep one file descriptor per classpath jar open until garbage collection, and enough evaluations exhaust the
+  process's descriptor limit. `JavaScript` uses a subclass of its engine that closes the file manager once the script's
+  class is loaded.
 - java-scriptengine lets some failures escape unwrapped; `JavaScript` reports them as `ScriptException` like every
   other script failure.
 
@@ -291,6 +318,9 @@ privileges.
 - That check is pattern matching, trivially bypassed by reflection or string concatenation, and it restricts nothing
   else a script can do — file access, network access, and loading arbitrary classes are all untouched
 - `Isolation.IsolatedClassLoader` isolates class definitions, not privileges: it is not a security boundary
+- Don't build source from user data: text spliced into an expression or an action is compiled as Java. Bind the data
+  with `add` and refer to the variable by name
+- A timed pool evaluation interrupts its script, but a script that ignores interrupts keeps running on its thread
 - Run untrusted scripts in a separate process or JVM with a restrictive policy
 
 ## License

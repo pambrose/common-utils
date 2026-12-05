@@ -157,7 +157,10 @@ abstract class AbstractGenericService<T> protected constructor(
       logger.debug { "Enabling Dropwizard metrics" }
 
       logger.debug { "Enabling JMX metrics" }
-      metricsService = MetricsService(metricsConfig.port, metricsConfig.path, metricsConfig.host) { addService(this) }
+      metricsService =
+        MetricsService(metricsConfig.port, metricsConfig.path, metricsConfig.host, filters = metricsConfig.filters) {
+          addService(this)
+        }
       SystemMetrics.initialize(
         enableStandardExports = metricsConfig.standardExportsEnabled,
         enableMemoryPoolsExports = metricsConfig.memoryPoolsExportsEnabled,
@@ -175,9 +178,8 @@ abstract class AbstractGenericService<T> protected constructor(
     }
 
     if (isZipkinEnabled) {
-      val url = "http://${zipkinConfig.hostname}:${zipkinConfig.port}/${zipkinConfig.path.removePrefix("/")}"
       zipkinReporterService =
-        ZipkinReporterService(url, zipkinConfig.serviceName) { addService(this) }
+        ZipkinReporterService(zipkinConfig.collectorUrl, zipkinConfig.serviceName) { addService(this) }
     } else {
       logger.debug { "Zipkin reporter service disabled" }
     }
@@ -264,10 +266,7 @@ abstract class AbstractGenericService<T> protected constructor(
 
     super.shutDown()
 
-    failures.firstOrNull()?.let { first ->
-      failures.drop(1).forEach(first::addSuppressed)
-      throw first
-    }
+    failures.throwFirst()
   }
 
   override fun close() {
@@ -387,4 +386,15 @@ abstract class AbstractGenericService<T> protected constructor(
 }
 
 // Runs every step, including those after one that throws, and returns what they threw.
-private fun Iterable<() -> Unit>.runEach(): List<Throwable> = mapNotNull { step -> runCatching(step).exceptionOrNull() }
+internal fun Iterable<() -> Unit>.runEach(): List<Throwable> =
+  mapNotNull { step ->
+  runCatching(step).exceptionOrNull()
+}
+
+// Throws the first failure, with the others attached to it as suppressed, when there is one.
+internal fun List<Throwable>.throwFirst() {
+  firstOrNull()?.let { first ->
+    drop(1).forEach(first::addSuppressed)
+    throw first
+  }
+}

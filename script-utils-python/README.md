@@ -10,7 +10,8 @@ Built on Jython (`org.python:jython-standalone`) and the
 
 - **`PythonScript`**: evaluates Python code with named variables bound to the engine
 - **`PythonExprEvaluator`**: evaluates a single Python expression as a `Boolean` or as an arbitrary value
-- **`PythonScriptPool`** / **`PythonExprEvaluatorPool`**: fixed-size pools of pre-created instances
+- **`PythonScriptPool`** / **`PythonExprEvaluatorPool`**: fixed-size pools of pre-created instances, with optional
+  timeouts that interrupt a runaway script
 - **Exit guards**: literal JVM-termination calls and Python's own exits are rejected before code runs
 
 ## Usage Examples
@@ -119,8 +120,42 @@ evaluators.close()
 ```
 
 `size` must be positive. Instances are created eagerly, and a returned instance has its context reset, so no borrower
-sees the previous borrower's variables. Closing a pool closes its instances, and later borrows throw
-`ClosedReceiveChannelException`.
+sees the previous borrower's variables. If a reset throws, the instance is closed and a fresh one takes its place.
+Closing a pool closes its instances, and later borrows throw `ClosedReceiveChannelException`.
+
+A reset swaps the script context, which holds the variables, and nothing else: each Jython engine keeps its own
+interpreter state (`PySystemState`), so modules stay imported and attributes set on them stay set, and JVM-wide state
+such as static fields and system properties survives too. One borrower's `string.cached_key = secret` can be read by
+the next borrower of that instance with `__import__('string').cached_key`. Borrowers that must not see each other's
+data need pools, or JVMs, of their own.
+
+### Timeouts
+
+Plain `eval` and `blockingEval` run the code on the caller's thread, so they cannot be stopped once they start:
+`withTimeout` or cancelling the caller bounds only the wait for an instance, and a script that never finishes keeps
+its thread and its pooled instance for good. The overloads that take a timeout run the code on a thread of their own
+and interrupt it when the timeout expires:
+
+```kotlin
+import com.pambrose.common.script.ScriptTimeoutException
+import kotlin.time.Duration.Companion.seconds
+
+runBlocking {
+  try {
+    evaluators.eval("1 < 2", 5.seconds)
+    scripts.eval(5.seconds) { eval("import time\ntime.sleep(60)") }
+  } catch (e: ScriptTimeoutException) {
+    // the script ran for more than 5 seconds
+  }
+}
+
+evaluators.blockingEval("2 > 1", 5.seconds)
+```
+
+When the timeout expires, the instance is taken out of the pool for good, a fresh one takes its place, and the call
+throws `ScriptTimeoutException`, a `ScriptException`. Cancelling the caller while the script runs stops it the same
+way. `time.sleep` ends on the interrupt, but a busy loop such as `while True: pass` does not notice it, and keeps its
+thread running until it returns, if it ever does.
 
 ### Exit Guards
 
@@ -172,12 +207,13 @@ rejected even though it terminates nothing.
 ### `PythonScriptPool(size: Int, nullGlobalContext: Boolean) : AbstractScriptPool<PythonScript>`
 
 - `suspend fun <R> eval(block: PythonScript.() -> R): R`
+- `suspend fun <R> eval(timeout: Duration, block: PythonScript.() -> R): R`
 - `val size: Int`, `val isEmpty: Boolean`, `fun close()`
 
 ### `PythonExprEvaluatorPool(size: Int) : AbstractExprEvaluatorPool<PythonExprEvaluator>`
 
-- `suspend fun eval(expr: String): Boolean`
-- `fun blockingEval(expr: String): Boolean`
+- `suspend fun eval(expr: String): Boolean`, `suspend fun eval(expr: String, timeout: Duration): Boolean`
+- `fun blockingEval(expr: String): Boolean`, `fun blockingEval(expr: String, timeout: Duration): Boolean`
 - `val size: Int`, `val isEmpty: Boolean`, `fun close()`
 
 ## Dependencies
@@ -237,6 +273,20 @@ Jython can reach any JVM class.
   `getattr(sys, 'ex' + 'it')(0)`, or reflection
 - They restrict nothing else: file access, network access, and arbitrary Java calls from Python are all untouched
 - Their purpose is to catch *accidental* termination during development, not to contain hostile code
+- Don't build code from user data: `eval` runs a whole program, so `evaluators.eval("'$name' == 'admin'")` lets a
+  `name` that closes the string literal run Python of its own. An expression evaluator takes nothing but code, so bind
+  the data with `add` on a `PythonScript`, or on one borrowed from a `PythonScriptPool`, and refer to it by name:
+
+  ```kotlin
+  scripts.eval {
+    add("name", name)
+    eval("name == 'admin'")
+  }
+  ```
+
+- Pool resets are not isolation: interpreter and JVM state carry over between borrowers (see [Pooling](#pooling))
+- Timeouts are not containment: a timed evaluation interrupts its script, but a script that ignores interrupts keeps
+  running on its thread
 - Run untrusted scripts in a separate process or JVM with a restrictive policy
 
 ## License

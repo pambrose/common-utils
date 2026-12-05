@@ -1,6 +1,7 @@
 public abstract class com/pambrose/common/script/AbstractEngine : java/io/Closeable {
 	public static final field Companion Lcom/pambrose/common/script/AbstractEngine$Companion;
 	public fun <init> (Ljava/lang/String;)V
+	protected fun <init> (Ljavax/script/ScriptEngine;)V
 	protected fun checkCode (Ljava/lang/String;)V
 	public fun close ()V
 	public final fun getEngine ()Ljavax/script/ScriptEngine;
@@ -18,6 +19,7 @@ public abstract class com/pambrose/common/script/AbstractEnginePool : java/io/Cl
 	protected final fun populate (Lkotlin/jvm/functions/Function0;)V
 	protected abstract fun reset (Lcom/pambrose/common/script/AbstractEngine;)V
 	protected final fun withInstance (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	protected final fun withInstance-KLykuaI (JLkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract class com/pambrose/common/script/AbstractExprEvaluator : com/pambrose/common/script/AbstractEngine {
@@ -32,7 +34,9 @@ public abstract class com/pambrose/common/script/AbstractExprEvaluatorPool : com
 	public fun <init> (I)V
 	public fun <init> (II)V
 	public final fun blockingEval (Ljava/lang/String;)Z
+	public final fun blockingEval-HG0u8IE (Ljava/lang/String;J)Z
 	public final fun eval (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun eval-8Mi8wO0 (Ljava/lang/String;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getResetEvery ()I
 	public synthetic fun reset (Lcom/pambrose/common/script/AbstractEngine;)V
 	protected fun reset (Lcom/pambrose/common/script/AbstractExprEvaluator;)V
@@ -40,6 +44,7 @@ public abstract class com/pambrose/common/script/AbstractExprEvaluatorPool : com
 
 public abstract class com/pambrose/common/script/AbstractScript : com/pambrose/common/script/AbstractEngine {
 	public fun <init> (Ljava/lang/String;Z)V
+	protected fun <init> (Ljavax/script/ScriptEngine;Z)V
 	protected final fun accessibleClass (Ljava/lang/String;Ljava/lang/Object;)Lkotlin/reflect/KClass;
 	public fun add (Ljava/lang/String;Ljava/lang/Object;[Lkotlin/reflect/KType;)V
 	protected fun bindVariables (Ljava/util/Map;)V
@@ -61,6 +66,7 @@ public abstract class com/pambrose/common/script/AbstractScript : com/pambrose/c
 public abstract class com/pambrose/common/script/AbstractScriptPool : com/pambrose/common/script/AbstractEnginePool {
 	public fun <init> (IZ)V
 	public final fun eval (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun eval-KLykuaI (JLkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public synthetic fun reset (Lcom/pambrose/common/script/AbstractEngine;)V
 	protected fun reset (Lcom/pambrose/common/script/AbstractScript;)V
 }
@@ -68,6 +74,10 @@ public abstract class com/pambrose/common/script/AbstractScriptPool : com/pambro
 public final class com/pambrose/common/script/ScriptGuards {
 	public static final field INSTANCE Lcom/pambrose/common/script/ScriptGuards;
 	public final fun checkNoJvmExit ([Ljava/lang/String;)V
+}
+
+public final class com/pambrose/common/script/ScriptTimeoutException : javax/script/ScriptException {
+	public fun <init> (Ljava/lang/String;)V
 }
 
 public final class com/pambrose/common/script/ScriptUtils {

@@ -16,13 +16,28 @@
 
 package com.pambrose.common.util
 
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.InterruptedIOException
+import java.net.HttpURLConnection
+import java.net.ProtocolException
+import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.URL
+import java.net.URLConnection
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 import kotlin.math.ceil
 import kotlin.time.Duration
-import kotlin.time.toKotlinDuration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
+import kotlin.time.toKotlinDuration
 
 /**
  * Root abstraction for a content location, either a local directory or a remote repository.
@@ -44,7 +59,9 @@ interface ContentRoot {
    *
    * No containment is applied: `..` segments and absolute paths escape a [FileSystemSource]'s directory, and a
    * repository reads any full URL, including `file:` URLs and internal hosts. Validate a path that comes from user
-   * input before passing it here.
+   * input before passing it here. A repository's [UrlSource] follows no redirect by default, so a redirect cannot take
+   * a validated URL to another host, but nothing bounds the size of what it reads or how long it takes unless
+   * [AbstractRepo.file] is given `maxBytes` and `fetchTimeout`.
    *
    * @param path the path to the file, relative to this root
    * @return a [ContentSource] that can be used to read the file's content
@@ -108,17 +125,30 @@ abstract class AbstractRepo(
   override fun file(path: String) = UrlSource(resolve(path))
 
   /**
-   * Creates a [UrlSource] for [path], as [file] does, with the given timeouts.
+   * Creates a [UrlSource] for [path], as [file] does, with the given timeouts and limits; see [UrlSource] for each.
    *
    * @param path the path to the file, relative to this root, or a full URL
-   * @param connectTimeout the maximum time to wait for a connection
-   * @param readTimeout the maximum time to wait for data once connected
+   * @param connectTimeout the maximum time to wait for a connection (default 10 seconds)
+   * @param readTimeout the maximum time to wait for data once connected (default 30 seconds)
+   * @param fetchTimeout the maximum time for the whole fetch (default none)
+   * @param maxBytes the largest body accepted, in bytes (default no limit)
+   * @param followRedirects whether to follow HTTP redirects (default `false`)
    */
+  fun file(
+    path: String,
+    connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
+    readTimeout: Duration = DEFAULT_READ_TIMEOUT,
+    fetchTimeout: Duration = Duration.INFINITE,
+    maxBytes: Long = Long.MAX_VALUE,
+    followRedirects: Boolean = false,
+  ) = UrlSource(resolve(path), connectTimeout, readTimeout, fetchTimeout, maxBytes, followRedirects)
+
+  @Deprecated("Binary compatibility with the overload that predates the fetch limits", level = DeprecationLevel.HIDDEN)
   fun file(
     path: String,
     connectTimeout: Duration,
     readTimeout: Duration,
-  ) = UrlSource(resolve(path), connectTimeout, readTimeout)
+  ) = file(path, connectTimeout, readTimeout, Duration.INFINITE, Long.MAX_VALUE, false)
 
   // Only a leading scheme makes path a full URL: a "://" further in, as in a query string, is part of a relative path.
   private fun resolve(path: String) = if (URL_SCHEME.containsMatchIn(path)) path else [rawSourcePrefix, path].join()
@@ -215,6 +245,9 @@ interface ContentSource {
  * @param fileName the file name
  * @param connectTimeout the maximum time to wait for a connection (default 10 seconds)
  * @param readTimeout the maximum time to wait for data once connected (default 30 seconds)
+ * @param fetchTimeout the maximum time for the whole fetch (default none); see [UrlSource]
+ * @param maxBytes the largest body accepted, in bytes (default no limit); see [UrlSource]
+ * @param followRedirects whether to follow HTTP redirects (default `false`); see [UrlSource]
  */
 open class GitHubFile(
   val repo: GitHubRepo,
@@ -223,14 +256,37 @@ open class GitHubFile(
   val fileName: String,
   connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
   readTimeout: Duration = DEFAULT_READ_TIMEOUT,
-) : UrlSource([repo.rawSourcePrefix, branchName, srcPath, fileName].join(), connectTimeout, readTimeout) {
-  /** Creates a [GitHubFile] with the default timeouts. */
+  fetchTimeout: Duration = Duration.INFINITE,
+  maxBytes: Long = Long.MAX_VALUE,
+  followRedirects: Boolean = false,
+) : UrlSource(
+    [repo.rawSourcePrefix, branchName, srcPath, fileName].join(),
+    connectTimeout,
+    readTimeout,
+    fetchTimeout,
+    maxBytes,
+    followRedirects,
+  ) {
+  /** Creates a [GitHubFile] with the default timeouts and limits. */
   constructor(
     repo: GitHubRepo,
     branchName: String,
     srcPath: String,
     fileName: String,
   ) : this(repo, branchName, srcPath, fileName, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT)
+
+  @Deprecated(
+    "Binary compatibility with the constructor that predates the fetch limits",
+    level = DeprecationLevel.HIDDEN,
+  )
+  constructor(
+    repo: GitHubRepo,
+    branchName: String,
+    srcPath: String,
+    fileName: String,
+    connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
+    readTimeout: Duration = DEFAULT_READ_TIMEOUT,
+  ) : this(repo, branchName, srcPath, fileName, connectTimeout, readTimeout, Duration.INFINITE, Long.MAX_VALUE, false)
 
   override fun toString() = "GitHubFile(repo=$repo, branchName='$branchName', srcPath='$srcPath', fileName='$fileName')"
 }
@@ -246,6 +302,9 @@ open class GitHubFile(
  * @param fileName the file name
  * @param connectTimeout the maximum time to wait for a connection (default 10 seconds)
  * @param readTimeout the maximum time to wait for data once connected (default 30 seconds)
+ * @param fetchTimeout the maximum time for the whole fetch (default none); see [UrlSource]
+ * @param maxBytes the largest body accepted, in bytes (default no limit); see [UrlSource]
+ * @param followRedirects whether to follow HTTP redirects (default `false`); see [UrlSource]
  */
 open class GitLabFile(
   val repo: GitLabRepo,
@@ -254,14 +313,37 @@ open class GitLabFile(
   val fileName: String,
   connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
   readTimeout: Duration = DEFAULT_READ_TIMEOUT,
-) : UrlSource([repo.rawSourcePrefix, branchName, srcPath, fileName].join(), connectTimeout, readTimeout) {
-  /** Creates a [GitLabFile] with the default timeouts. */
+  fetchTimeout: Duration = Duration.INFINITE,
+  maxBytes: Long = Long.MAX_VALUE,
+  followRedirects: Boolean = false,
+) : UrlSource(
+    [repo.rawSourcePrefix, branchName, srcPath, fileName].join(),
+    connectTimeout,
+    readTimeout,
+    fetchTimeout,
+    maxBytes,
+    followRedirects,
+  ) {
+  /** Creates a [GitLabFile] with the default timeouts and limits. */
   constructor(
     repo: GitLabRepo,
     branchName: String,
     srcPath: String,
     fileName: String,
   ) : this(repo, branchName, srcPath, fileName, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT)
+
+  @Deprecated(
+    "Binary compatibility with the constructor that predates the fetch limits",
+    level = DeprecationLevel.HIDDEN,
+  )
+  constructor(
+    repo: GitLabRepo,
+    branchName: String,
+    srcPath: String,
+    fileName: String,
+    connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
+    readTimeout: Duration = DEFAULT_READ_TIMEOUT,
+  ) : this(repo, branchName, srcPath, fileName, connectTimeout, readTimeout, Duration.INFINITE, Long.MAX_VALUE, false)
 
   override fun toString() = "GitLabFile(repo=$repo, branchName='$branchName', srcPath='$srcPath', fileName='$fileName')"
 }
@@ -271,21 +353,50 @@ open class GitLabFile(
  *
  * [content] is fetched from [source] on every access; it is not cached.
  *
+ * **Redirects.** An HTTP redirect is not followed unless [followRedirects] is `true` (since 6.0.0; earlier releases
+ * followed them): [content] throws a [java.net.ProtocolException] naming the 3xx status instead of returning the
+ * redirect's own page, so a redirect cannot take a URL you validated to another host or port. With [followRedirects]
+ * `true`, [java.net.HttpURLConnection] follows a redirect to any host that keeps the protocol, and one it does not
+ * follow, between `http` and `https`, fails the same way.
+ *
+ * **Limits.** [connectTimeout] and [readTimeout] bound each connection attempt and each read, not the whole fetch: a
+ * server that sends a byte now and then can keep a fetch going for as long as it likes, and the whole body is read
+ * into memory. [fetchTimeout] bounds the whole fetch and [maxBytes] the body. Both are unbounded by default, so set
+ * them when the URL or the server is not trusted.
+ *
  * The timeouts are applied in whole milliseconds, as [java.net.URLConnection] requires. A positive timeout is
  * rounded up and capped at [Int.MAX_VALUE] milliseconds; [Duration.INFINITE] or [Duration.ZERO] means no
  * timeout.
  *
+ * With a [fetchTimeout], the fetch runs on a daemon thread of its own while the caller waits, and interrupting the
+ * caller makes [content] throw [InterruptedException]. When the deadline passes, [content] throws a
+ * [java.net.SocketTimeoutException] and the fetch is abandoned: its connection is closed, or, if the fetch is in the
+ * middle of a read, the fetch stops when that read returns, which a finite [readTimeout] guarantees.
+ *
+ * The exceptions [UrlSource] throws itself name the URL without its user info, query or fragment, which can hold
+ * credentials or tokens; those [java.net.HttpURLConnection] throws, such as the `IOException` for a 5xx status, can
+ * name the whole URL.
+ *
  * @param source the URL to read content from
  * @param connectTimeout the maximum time to wait for a connection (default 10 seconds)
  * @param readTimeout the maximum time to wait for data once connected (default 30 seconds)
- * @throws IllegalArgumentException if either timeout is negative.
+ * @param fetchTimeout the maximum time for the whole fetch, from connecting to reading the last byte (default none);
+ *   when it passes, [content] throws a [java.net.SocketTimeoutException]
+ * @param maxBytes the largest body accepted, in bytes (default no limit); a larger one, or a `Content-Length` that
+ *   announces one, makes [content] throw an [java.io.IOException]
+ * @param followRedirects whether to follow HTTP redirects (default `false`); when `false`, a 3xx response makes
+ *   [content] throw a [java.net.ProtocolException]
+ * @throws IllegalArgumentException if a timeout or [maxBytes] is negative.
  */
 open class UrlSource(
   override val source: String,
   connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
   readTimeout: Duration = DEFAULT_READ_TIMEOUT,
+  fetchTimeout: Duration = Duration.INFINITE,
+  private val maxBytes: Long = Long.MAX_VALUE,
+  private val followRedirects: Boolean = false,
 ) : ContentSource {
-  /** Creates a [UrlSource] with the default timeouts. */
+  /** Creates a [UrlSource] with the default timeouts and limits. */
   constructor(source: String) : this(source, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT)
 
   /**
@@ -302,19 +413,159 @@ open class UrlSource(
     readTimeout: java.time.Duration,
   ) : this(source, connectTimeout.toKotlinDuration(), readTimeout.toKotlinDuration())
 
+  /**
+   * Creates a [UrlSource] with timeouts given as [java.time.Duration] and every limit, for Java callers: the
+   * constructor taking Kotlin durations cannot be called from Java.
+   *
+   * @param source the URL to read content from
+   * @param connectTimeout the maximum time to wait for a connection
+   * @param readTimeout the maximum time to wait for data once connected
+   * @param fetchTimeout the maximum time for the whole fetch; [java.time.Duration.ZERO] means none
+   * @param maxBytes the largest body accepted, in bytes; [Long.MAX_VALUE] means no limit
+   * @param followRedirects whether to follow HTTP redirects
+   */
+  constructor(
+    source: String,
+    connectTimeout: java.time.Duration,
+    readTimeout: java.time.Duration,
+    fetchTimeout: java.time.Duration,
+    maxBytes: Long,
+    followRedirects: Boolean,
+  ) : this(
+    source,
+    connectTimeout.toKotlinDuration(),
+    readTimeout.toKotlinDuration(),
+    fetchTimeout.toKotlinDuration(),
+    maxBytes,
+    followRedirects,
+  )
+
+  @Deprecated(
+    "Binary compatibility with the constructor that predates the fetch limits",
+    level = DeprecationLevel.HIDDEN,
+  )
+  constructor(
+    source: String,
+    connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
+    readTimeout: Duration = DEFAULT_READ_TIMEOUT,
+  ) : this(source, connectTimeout, readTimeout, Duration.INFINITE, Long.MAX_VALUE, false)
+
   private val connectTimeoutMillis = connectTimeout.toTimeoutMillis("connectTimeout")
   private val readTimeoutMillis = readTimeout.toTimeoutMillis("readTimeout")
+  private val fetchTimeoutMillis = fetchTimeout.toTimeoutMillis("fetchTimeout")
+
+  init {
+    require(maxBytes >= 0) { "maxBytes must not be negative but was $maxBytes" }
+  }
 
   override val content: String
-    get() =
-      URI(source).toURL().openConnection().let { connection ->
-        connection.connectTimeout = connectTimeoutMillis
-        connection.readTimeout = readTimeoutMillis
-        connection.getInputStream().use { it.readBytes().decodeToString() }
-      }
+    get() {
+      val connection = URI(source).toURL().openConnection()
+      connection.connectTimeout = connectTimeoutMillis
+      connection.readTimeout = readTimeoutMillis
+      if (connection is HttpURLConnection) connection.instanceFollowRedirects = followRedirects
+      return if (fetchTimeoutMillis == 0) connection.readContent() else connection.readWithin()
+    }
 
   override val remote = true
+
+  // Waits for a fetch on a thread of its own, so that a server that trickles its response cannot hold the caller
+  // past the deadline. Socket reads ignore interrupts, so the caller cannot simply be interrupted when it passes.
+  private fun URLConnection.readWithin(): String {
+    val task = FutureTask { readContent() }
+    val worker = Thread(task, "UrlSource fetch").apply { isDaemon = true }
+    worker.start()
+    return try {
+      task.get(fetchTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+    } catch (e: ExecutionException) {
+      throw e.cause ?: e
+    } catch (e: TimeoutException) {
+      abandon(task, worker)
+      throw SocketTimeoutException(
+        "Fetching ${url.withoutSecrets()} did not complete within ${fetchTimeoutMillis.milliseconds}",
+      ).apply { initCause(e) }
+    } catch (e: InterruptedException) {
+      abandon(task, worker)
+      throw e
+    }
+  }
+
+  // Interrupting the worker stops it before its next read. disconnect() closes the socket while the worker waits for
+  // a response, but does nothing before the worker has connected and blocks until a read in progress returns, so it
+  // runs on a thread of its own and is repeated until the worker ends.
+  private fun URLConnection.abandon(
+    task: FutureTask<String>,
+    worker: Thread,
+  ) {
+    val _ = task.cancel(true)
+    if (this is HttpURLConnection) {
+      val _ =
+        thread(isDaemon = true, name = "UrlSource disconnect") {
+          while (worker.isAlive) {
+            disconnect()
+            worker.join(DISCONNECT_RETRY_MILLIS)
+          }
+        }
+    }
+  }
+
+  private fun URLConnection.readContent(): String {
+    if (this is HttpURLConnection) checkNotRedirected()
+    return getInputStream().use { input ->
+      if (contentLengthLong > maxBytes) throw tooLarge()
+      readAtMost(input)
+    }.decodeToString()
+  }
+
+  // Asking for the status first leaves an error status to getInputStream, which throws for it as it always has.
+  private fun HttpURLConnection.checkNotRedirected() {
+    val status = responseCode
+    if (status in REDIRECT_STATUSES) {
+      disconnect()
+      val reason =
+        if (followRedirects)
+          "HttpURLConnection does not follow a redirect between http and https"
+        else
+          "followRedirects is false"
+      throw ProtocolException("HTTP $status redirect from ${url.withoutSecrets()} was not followed: $reason")
+    }
+  }
+
+  // A fetch with a fetchTimeout runs on a worker of its own, which is interrupted when the fetch is abandoned, so it
+  // stops before its next read. Without one the fetch runs on the caller's thread, whose interrupt status is left alone.
+  private fun URLConnection.readAtMost(input: InputStream): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var total = 0L
+    while (true) {
+      if (fetchTimeoutMillis != 0 && Thread.currentThread().isInterrupted) {
+        throw InterruptedIOException("Fetching ${url.withoutSecrets()} was abandoned")
+      }
+      val count = input.read(buffer)
+      if (count == -1) return output.toByteArray()
+      total += count
+      if (total > maxBytes) throw tooLarge()
+      output.write(buffer, 0, count)
+    }
+  }
+
+  private fun URLConnection.tooLarge() =
+    IOException("Content from ${url.withoutSecrets()} is larger than $maxBytes bytes")
 }
+
+private val REDIRECT_STATUSES = 300..399
+private const val DISCONNECT_RETRY_MILLIS = 100L
+
+// The URL without its user info, query or fragment, any of which can hold a credential or a token.
+private fun URL.withoutSecrets() =
+  buildString {
+    append(protocol).append(':')
+    if (host.isNotEmpty()) {
+      append("//").append(host)
+      if (port != -1) append(':').append(port)
+    }
+    append(path)
+  }
 
 // URLConnection takes an Int of milliseconds and treats 0 as no timeout. Rounding up keeps a sub-millisecond
 // timeout from becoming 0, and the cap keeps a long one from wrapping around to a negative Int.

@@ -12,7 +12,8 @@ available to JVM consumers unchanged.
 
 ### commonMain
 
-- **Strings**: quoting, bracketing, padding, path building, line search, masking and obfuscation
+- **Strings**: quoting, bracketing, padding, path building, line search, URL credential masking for logs, and
+  display obfuscation
 - **Numbers**: `random()`, `length`
 - **Collections**: `toCsv()`, `listPrint`, `ArrayUtils`
 - **Dates**: parsing, formatting and age helpers built on `kotlinx-datetime`
@@ -51,12 +52,13 @@ import com.pambrose.common.util.*
 pathOf("a", "b", "c")             // "a/b/c"
 listOf("a", "b").toPath()
 
-// Redacts credentials in a URL before logging
-"https://user:secret@host/db".maskUrlCredentials()
+// Masks URL-authority credentials and password parameters before logging
+"https://user:secret@host/db".maskUrlCredentials()                      // "https://*****:*****@host/db"
+"jdbc:postgresql://db/app?user=app&password=secret".maskUrlCredentials() // "...?user=app&password=*****"
 
-"sensitive".obfuscate()           // partially masked
 "a very long string".maxLength(10)
 " [x] ".trimEnds()                // "x"
+"order-1234".obfuscate()          // "*r*e*-*2*4": a display hint, not redaction
 ```
 
 `obfuscate()` counts positions in code points, and `maxLength` drops a surrogate pair it would otherwise cut in half,
@@ -64,10 +66,32 @@ so neither splits an emoji; `maxLength` can therefore return one character fewer
 `trimEnds` throw `IllegalArgumentException` for a negative length, and `trimEnds` also throws when the trimmed string
 is shorter than twice the length it removes.
 
-`maskUrlCredentials()` masks only credentials inside the authority — an `@` between `://` and the first `/`, `?`,
-`#`, whitespace, or the next `://` — so an `@` in a path, query or fragment is left alone, and every URL in the string
-is masked, even when only a comma or a quote separates them. Credentials must be percent-encoded as RFC 3986
-requires; an unencoded `/`, `?` or `#` in a password ends the authority early.
+`obfuscate()` keeps the string's length and, by default, every other character, so it is not a way to hide a
+secret: a short password or token can be recovered or guessed from what it leaves. Keep secrets out of logs whole.
+
+`maskUrlCredentials()` masks two forms of credentials, wherever they appear in the string, and scans it once, so it
+takes time linear in its length:
+
+- **Credentials in a URL authority** (`scheme://user:pass@host`), which become `*****:*****`. Only an `@` between
+  `://` and the first `/`, `?`, `#`, whitespace, or the next `://` counts, so an `@` in a path, query or fragment is
+  left alone, and every URL in the string is masked, even when only a comma or a quote separates them. Credentials
+  must be percent-encoded as RFC 3986 requires; an unencoded `/`, `?` or `#` in a password ends the authority early.
+- **A `password` query parameter or property** (since 6.0.0), the key in any case, directly after `?`, `&` or `;` and
+  directly followed by `=`, as JDBC URLs carry it: `?password=s3cret`, `&password=s3cret` and SQL Server's
+  `;password=s3cret` or `;password={s3;cret}` all become `password=*****`. A value after `?` or `&` ends at the next
+  `&` or whitespace, and one after `;` at the next `;` or whitespace, or after the closing `}` of a braced value.
+
+It is not a general secret scrubber. These are left unmasked, so mask them yourself before logging:
+
+- Oracle's `jdbc:oracle:thin:scott/tiger@//db:1521/svc` and `…@db:1521:orcl` forms, which have no `://` before the
+  credentials
+- JSON-escaped (`https:\/\/user:pass@host`) and percent-encoded URLs or keys (`pass%77ord=`)
+- other keys, such as `pwd`, `sslpassword`, `keyStorePassword`, access tokens and API keys
+- a `password=` at the start of the string or after anything but `?`, `&` or `;` (such as libpq's
+  `host=db password=s3cret`), and a key with spaces around its `=`
+- the rest of a password after an unencoded space, an `&` in a query value or a `;` in an unbraced property value,
+  any of which ends the value early
+- secrets elsewhere, such as in headers or exception messages
 
 `pathOf(...)` and `List<String>.toPath()` skip empty elements and strip a leading separator from every element
 after the first, so they never produce doubled separators.
@@ -110,6 +134,10 @@ import com.pambrose.common.util.random
 1000L.random()
 12345.length      // 5 — digit count
 ```
+
+`Int.random()` and `Long.random()` (and the JVM's `MiscJavaFuncs.random()`) use `kotlin.random.Random` and
+`java.util.Random`, which are **not cryptographically secure**. For tokens, IDs, salts or anything else that must not
+be guessable, use `randomId()` or `newByteArraySalt()` on the JVM, which draw from `SecureRandom`.
 
 ### Collections
 
@@ -233,11 +261,14 @@ runCatchingInterruptible { latch.await(5, TimeUnit.SECONDS) }
 
 ### Hashing (JVM)
 
-MD5 and SHA-256 with optional salts. These are **not** password-hashing functions — use a dedicated
-password hash for credentials.
+MD5 and SHA-256 with optional salts, for checksums, cache keys and other uses where no attacker chooses the input.
+These are **not** password-hashing functions: a single fast digest, salted or not, is cheap to brute-force, so store
+passwords with a dedicated password hash such as Argon2id, scrypt, bcrypt or PBKDF2. MD5 is also broken for
+collision resistance.
 
 ```kotlin
 import com.pambrose.common.util.md5
+import com.pambrose.common.util.md5Of
 import com.pambrose.common.util.newByteArraySalt
 import com.pambrose.common.util.newStringSalt
 import com.pambrose.common.util.sha256
@@ -245,9 +276,13 @@ import com.pambrose.common.util.sha256
 val salt = newStringSalt()            // 16 chars by default
 val byteSalt = newByteArraySalt(32)   // SecureRandom bytes
 
-"password".sha256(salt)
-"password".md5(byteSalt)
+"report contents".sha256(salt)
+"cache-key".md5(byteSalt)
+md5Of("user-42", "page-7")            // the MD5 of "user-42|page-7"
 ```
+
+`md5Of` joins its keys with `separator` (`|` by default) before hashing, so the join is ambiguous:
+`md5Of("a|b", "c")` equals `md5Of("a", "b|c")`. Use it only for keys that cannot contain the separator.
 
 ### URL Encoding (JVM)
 
@@ -303,8 +338,8 @@ A `ContentRoot` resolves a relative path against its location and returns a `Con
 `content`. Absolute file paths and full URLs (paths that start with a scheme such as `https://`) are used unchanged.
 No containment is applied: `..` and absolute paths escape a `FileSystemSource`'s directory, and a repository reads any
 full URL, `file:` URLs and internal hosts included, so validate paths that come from user input. Repository files take
-the same optional `connectTimeout` and `readTimeout` as `UrlSource` (`repo.file(path, connect, read)`,
-`GitHubFile(..., connectTimeout = ...)`), and Java callers can pass `java.time.Duration` timeouts to `UrlSource`:
+the same optional timeouts and limits as `UrlSource` (`repo.file(path, readTimeout = ..., maxBytes = ...)`,
+`GitHubFile(..., followRedirects = true)`), and Java callers can pass `java.time.Duration` timeouts to `UrlSource`:
 
 ```kotlin
 import com.pambrose.common.util.FileSource
@@ -324,6 +359,10 @@ FileSource("/etc/hosts").content
 UrlSource("https://example.com/data.json").content                     // fetched on every access
 UrlSource("https://example.com/data.json", readTimeout = 5.seconds).content   // 10s connect, 30s read by default
 
+// Bound what an untrusted server can make it read, and for how long
+UrlSource(url, fetchTimeout = 15.seconds, maxBytes = 1_000_000).content
+UrlSource("https://example.com/moved", followRedirects = true).content  // redirects are not followed by default
+
 // GitHub
 val repo = GitHubRepo(OwnerType.Organization, "pambrose", "common-utils")
 val readme = GitHubFile(repo, branchName = "master", srcPath = "", fileName = "README.md")
@@ -335,7 +374,25 @@ val sameReadme = repo.file("master/README.md")
 
 `UrlSource` applies its timeouts in whole milliseconds, as `URLConnection` requires: a positive timeout is rounded
 up and capped at `Int.MAX_VALUE` milliseconds, and `Duration.INFINITE` or `Duration.ZERO` means no timeout. A
-negative timeout throws `IllegalArgumentException` when the source is constructed.
+negative timeout or `maxBytes` throws `IllegalArgumentException` when the source is constructed.
+
+- **Redirects** are not followed unless `followRedirects = true` (since 6.0.0; earlier releases followed them to any
+  host). `content` throws a `java.net.ProtocolException` naming the 3xx status instead, rather than returning the
+  redirect's own page, so a redirect cannot take a URL you validated to an internal host. With
+  `followRedirects = true`, `HttpURLConnection` follows redirects that keep the protocol, and one between `http` and
+  `https`, which it never follows, fails the same way.
+- **`connectTimeout` and `readTimeout`** bound each connection attempt and each read, not the whole fetch: a server
+  that sends a byte now and then keeps a fetch going indefinitely.
+- **`fetchTimeout`** bounds the whole fetch (none by default). The fetch then runs on a daemon thread of its own:
+  when the deadline passes, `content` throws `java.net.SocketTimeoutException` and the fetch is abandoned, its
+  connection closed, and interrupting the caller makes `content` throw `InterruptedException`. A fetch abandoned in
+  the middle of a read stops when that read returns, so keep `readTimeout` finite.
+- **`maxBytes`** bounds the body (no limit by default): a larger body, or a `Content-Length` announcing one, makes
+  `content` throw an `IOException` instead of reading it all into memory. An error status still throws what
+  `HttpURLConnection` throws for it, such as `FileNotFoundException` for a 404.
+
+The exceptions `UrlSource` throws itself name the URL without its user info, query or fragment; those
+`HttpURLConnection` throws, such as the `IOException` for a 5xx status, can name the whole URL.
 
 `GitLabRepo` / `GitLabFile` mirror the GitHub pair and read raw content from GitLab's `/-/raw/` path.
 Every `ContentSource` reports `remote`, and repository sources resolve paths against the raw-content prefix
@@ -343,7 +400,8 @@ Every `ContentSource` reports `remote`, and repository sources resolve paths aga
 
 `GitHubRepo` uses `raw.githubusercontent.com` for `github.com`. For any other `domainName` (GitHub Enterprise
 Server) it uses that host's `/raw/` path, the form served when subdomain isolation is disabled; a server with
-subdomain isolation enabled serves raw content from `raw.HOSTNAME`, which this class does not detect.
+subdomain isolation enabled serves raw content from `raw.HOSTNAME`, which this class does not detect. Where a host
+answers a raw-content path with a redirect, pass `followRedirects = true` to its files.
 
 ### Version Metadata (JVM)
 
@@ -472,10 +530,21 @@ Maven consumers must depend on the `-jvm` artifact, since this is a multiplatfor
 
 ## Security Notes
 
-- `md5` and `sha256` are general-purpose digests, not password hashes
+- `md5`, `sha256` and `md5Of` are general-purpose digests, not password hashes, and MD5 is broken for collision
+  resistance. `md5Of`'s join is ambiguous (`md5Of("a|b", "c") == md5Of("a", "b|c")`).
+- `Int.random()`, `Long.random()` and `MiscJavaFuncs.random()` are not cryptographically secure; use `randomId()` or
+  `newByteArraySalt()`, which use `SecureRandom`, for tokens, IDs and salts.
 - `toObject` is deprecated; use `toObjectSecure` and keep its allow-list to exactly the classes you
   expect. Java deserialization of untrusted bytes is a known remote-code-execution vector.
-- `maskUrlCredentials()` exists so connection strings can be logged without leaking passwords
+- `maskUrlCredentials()` masks credentials in a URL authority (`scheme://user:pass@host`) and `password` query
+  parameters and `;`-separated properties. It is not a general secret scrubber: the Oracle `user/pass@host` form,
+  JSON-escaped and percent-encoded URLs, and other keys such as `pwd`, tokens and API keys pass through unmasked (see
+  [String Extensions](#string-extensions)).
+- `obfuscate()` is a display hint, not redaction: by default it keeps half of a string's characters.
+- `UrlSource` (and the repository sources built on it) reads whatever URL it is given, `file:` and internal hosts
+  included, so validate a URL that comes from user input. Since 6.0.0 it does not follow redirects unless asked to,
+  so a redirect cannot take a validated URL somewhere else; `maxBytes` and `fetchTimeout` bound what a hostile server
+  can make it read and how long it can hold the caller (see [Content Sources](#content-sources-jvm)).
 
 ## License
 

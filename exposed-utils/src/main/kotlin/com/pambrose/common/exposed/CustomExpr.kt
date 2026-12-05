@@ -25,7 +25,11 @@ import org.joda.time.DateTime
 /**
  * Creates a nullable [DateTime] [CustomExpr] from the given SQL [text].
  *
- * @param text the raw SQL expression text (e.g., `"NOW()"`)
+ * **Security:** [text] is copied into the generated SQL verbatim, with no escaping or parameter binding, so never
+ * build it from user input or other request data: anything that reaches it is executed as SQL (SQL injection).
+ * Pass only fixed SQL such as `"NOW()"`, and use Exposed's parameterized expressions for values.
+ *
+ * @param text the raw SQL expression text (e.g., `"NOW()"`); a fixed SQL fragment, never user input
  * @return a [CustomExpr] typed as nullable [DateTime]
  */
 fun customDateTimeConstant(text: String) = CustomExpr<DateTime?>(text, JodaLocalDateTimeColumnType())
@@ -33,7 +37,11 @@ fun customDateTimeConstant(text: String) = CustomExpr<DateTime?>(text, JodaLocal
 /**
  * Creates a non-null [DateTime] [CustomExpr] from the given SQL [str].
  *
- * @param str the raw SQL expression text
+ * **Security:** [str] is copied into the generated SQL verbatim, with no escaping or parameter binding, so never
+ * build it from user input or other request data: anything that reaches it is executed as SQL (SQL injection).
+ * Pass only fixed SQL such as `"CURRENT_TIMESTAMP"`, and use Exposed's parameterized expressions for values.
+ *
+ * @param str the raw SQL expression text; a fixed SQL fragment, never user input
  * @return a [CustomExpr] typed as [DateTime]
  */
 fun dateTimeExpr(str: String): CustomExpr<DateTime> = CustomExpr(str, JodaLocalDateTimeColumnType())
@@ -41,8 +49,14 @@ fun dateTimeExpr(str: String): CustomExpr<DateTime> = CustomExpr(str, JodaLocalD
 /**
  * An Exposed [Function] that embeds raw SQL text as a typed expression in queries.
  *
+ * **Security:** [text] is appended to the generated SQL verbatim, with no escaping or parameter binding, so never
+ * build it from user input or other request data: anything that reaches it is executed as SQL (SQL injection).
+ * Reserve it for fixed SQL fragments such as `NOW()` or `CURRENT_DATE`, and use Exposed's parameterized
+ * expressions (for example `stringParam(...)` or a comparison against a column) for anything derived from a
+ * request.
+ *
  * @param T the Kotlin type this expression evaluates to
- * @property text the raw SQL expression text
+ * @property text the raw SQL expression text; a fixed SQL fragment, never user input
  * @param columnType the Exposed column type used for result mapping
  */
 open class CustomExpr<T>(

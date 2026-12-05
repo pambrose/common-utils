@@ -74,13 +74,14 @@ jobs:
       - name: Generate Kover XML coverage report
         run: ./gradlew koverXmlReport
 
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      # The codecov job uploads it, so that the Codecov token never reaches a job that runs the build.
+      - name: Save the coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: build/reports/kover/report.xml
-          fail_ci_if_error: false
-          verbose: true
+          name: kover-report
+          path: build/reports/kover/report.xml
+          if-no-files-found: error
+          retention-days: 7
 
       # Only after a failure: every module's reports (tests, lint, detekt) and JUnit XML, so it can be read without
       # digging through the log. Kept for 14 days rather than the logs' 90.
@@ -94,6 +95,37 @@ jobs:
             **/build/test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Uploads the test job's aggregated coverage report to Codecov. It holds CODECOV_TOKEN and runs nothing from the
+  # checkout, which is here only so that Codecov's uploader can list the repository's files and map the report's
+  # package paths to them. With disable_search and the noop plugin the uploader sends that one report and processes no
+  # other file. A failed upload doesn't fail the job (fail_ci_if_error: false), so it is not in the Makefile's
+  # RELEASE_REQUIRED_JOBS: the test job's build already enforces Kover's floors.
+  codecov:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the coverage report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kover-report
+          path: build/reports/kover
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: build/reports/kover/report.xml
+          disable_search: true
+          plugins: noop
+          fail_ci_if_error: false
+          verbose: true
 
   # The Linux job above runs the KMP modules' jvm, js, wasmJs and linuxX64 tests. A Linux host cannot run the
   # Apple or mingw test executables, so these jobs cover them. The task names are unqualified, so every KMP

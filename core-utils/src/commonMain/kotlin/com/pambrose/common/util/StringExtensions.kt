@@ -451,18 +451,39 @@ fun pathOf(vararg elems: Any): String = elems.toList().map { it.toString() }.fil
 // >, { or } in a password, so ending the authority at one of those would leave such a password visible.
 private val AUTHORITY_TERMINATORS = charArrayOf('/', '?', '#')
 
+// A password key is recognized after these: the query's ? and &, and the ; of JDBC URLs such as SQL Server's.
+private val PARAMETER_SEPARATORS = charArrayOf('?', '&', ';')
+private const val PASSWORD_KEY = "password="
+private const val MASK = "*****"
+private const val MASKED_CREDENTIALS = "$MASK:$MASK"
+
 /**
- * Masks username and password in every URL in a string, replacing them with `*****`.
+ * Masks the credentials in every URL and connection string in a string, replacing each one with `*****`.
  *
- * For example, the credentials in `"https://user:pass@host.com"` become `*****:*****`, and in a log line holding
- * several URLs each one is masked, whatever separates them. Only an `@` inside an authority (between `://` and the
- * first `/`, `?`, `#`, whitespace, or the next `://`) separates credentials, so an `@` in the path, query, or fragment
- * is left alone. Credentials must be percent-encoded as RFC 3986 requires: an unencoded `/`, `?`, `#` or space in a
- * password ends the authority early.
+ * It masks two forms:
+ * - **Credentials in a URL authority** (`scheme://user:pass@host`). The credentials in `"https://user:pass@host.com"`
+ *   become `*****:*****`, and in a log line holding several URLs each one is masked, whatever separates them. Only an
+ *   `@` inside an authority (between `://` and the first `/`, `?`, `#`, whitespace, or the next `://`) separates
+ *   credentials, so an `@` in the path, query, or fragment is left alone. Credentials must be percent-encoded as
+ *   RFC 3986 requires: an unencoded `/`, `?`, `#` or space in a password ends the authority early.
+ * - **A `password` query parameter or property**, the key in any case, as JDBC URLs carry it: `?password=s3cret` or
+ *   `&password=s3cret` becomes `password=*****`, as does `;password=s3cret` in a `;`-separated URL such as
+ *   SQL Server's. The key must follow `?`, `&` or `;` directly and be followed by `=` directly. A value after `?` or
+ *   `&` ends at the next `&` or whitespace, and one after `;` at the next `;` or whitespace or, when it starts with
+ *   `{`, after the closing `}` (SQL Server's escape, in which `}}` stands for `}`). So an unencoded space in a
+ *   password, an `&` in a query value or a `;` in an unbraced property value ends it early.
+ *
+ * Other forms are left as they are: the Oracle `user/pass@host` form, JSON-escaped (`https:\/\/`) and
+ * percent-encoded URLs, other keys (such as `pwd`, `sslpassword`, tokens and API keys), and a `password` key that
+ * starts the string or follows whitespace, as in a libpq `host=db password=s3cret` string. Mask those before logging.
+ *
+ * The string is scanned once, so the time taken is linear in its length.
  *
  * @return the string with masked credentials, or the original string if no credentials are present
  */
-fun String.maskUrlCredentials(): String {
+fun String.maskUrlCredentials(): String = maskAuthorityCredentials().maskPasswordParameters()
+
+private fun String.maskAuthorityCredentials(): String {
   val masked = StringBuilder()
   var copied = 0
   var schemeEnd = indexOf("://")
@@ -470,24 +491,97 @@ fun String.maskUrlCredentials(): String {
     val authorityStart = schemeEnd + 3
     // The next URL bounds this authority, so a URL with no path cannot run on into the next one and hide it
     val nextSchemeEnd = indexOf("://", authorityStart)
-    val scanEnd = if (nextSchemeEnd == -1) length else nextSchemeEnd
-    val authorityEnd =
-      (authorityStart until scanEnd).firstOrNull { this[it] in AUTHORITY_TERMINATORS || this[it].isWhitespace() }
-        ?: scanEnd
-    val at = lastIndexOf('@', authorityEnd - 1)
-    if (at >= authorityStart) {
-      masked.append(substring(copied, authorityStart)).append("*****:*****")
+    val at = lastAtInAuthority(authorityStart, if (nextSchemeEnd == -1) length else nextSchemeEnd)
+    if (at != -1) {
+      masked.append(this, copied, authorityStart).append(MASKED_CREDENTIALS)
       copied = at
     }
     schemeEnd = nextSchemeEnd
   }
-  return if (copied == 0) this else masked.append(substring(copied)).toString()
+  return if (copied == 0) this else masked.append(this, copied, length).toString()
+}
+
+// The index of the last @ in the authority that starts at [start] and ends at [limit] or at the first terminator or
+// whitespace before it, or -1 when it holds none. Noting it during the one scan of the authority keeps the masking
+// linear: searching back from the authority's end with lastIndexOf went on to the start of the string whenever the
+// authority held no @, which took quadratic time over many URLs.
+private fun String.lastAtInAuthority(
+  start: Int,
+  limit: Int,
+): Int {
+  var at = -1
+  var index = start
+  while (index < limit && !this[index].endsAuthority()) {
+    if (this[index] == '@') at = index
+    index++
+  }
+  return at
+}
+
+private fun Char.endsAuthority(): Boolean = this in AUTHORITY_TERMINATORS || isWhitespace()
+
+private fun String.maskPasswordParameters(): String {
+  val masked = StringBuilder()
+  var copied = 0
+  var index = 0
+  while (index < length) {
+    val separator = this[index]
+    if (separator in PARAMETER_SEPARATORS && startsWith(PASSWORD_KEY, index + 1, ignoreCase = true)) {
+      val valueStart = index + 1 + PASSWORD_KEY.length
+      masked.append(this, copied, valueStart).append(MASK)
+      copied = passwordValueEnd(valueStart, separator)
+      index = copied
+    } else {
+      index++
+    }
+  }
+  return if (copied == 0) this else masked.append(this, copied, length).toString()
+}
+
+// The end of the password value that starts at [valueStart], after the key that followed [separator].
+private fun String.passwordValueEnd(
+  valueStart: Int,
+  separator: Char,
+): Int {
+  if (separator != ';') return plainValueEnd(valueStart, '&')
+  return if (getOrNull(valueStart) == '{') bracedValueEnd(valueStart + 1) else plainValueEnd(valueStart, ';')
+}
+
+// A value after ? or & ends at the next &, and an unbraced one after ; at the next ;. Either ends at whitespace.
+private fun String.plainValueEnd(
+  start: Int,
+  terminator: Char,
+): Int {
+  var index = start
+  while (index < length && !this[index].endsValue(terminator)) index++
+  return index
+}
+
+private fun Char.endsValue(terminator: Char): Boolean = this == terminator || isWhitespace()
+
+// A ;-separated value in braces, whose content starts at [start], is SQL Server's escape for one holding a ; or a
+// space. It ends at the first } that is not doubled, and an unclosed brace runs to the end of the string, so nothing
+// after it is left visible.
+private fun String.bracedValueEnd(start: Int): Int {
+  var index = start
+  while (index < length) {
+    when {
+      this[index] != '}' -> index++
+      getOrNull(index + 1) == '}' -> index += 2
+      else -> return index + 1
+    }
+  }
+  return length
 }
 
 /**
  * Obfuscates this [String] by replacing characters at every [freq]-th position with `'*'`.
  *
  * Positions count code points, so a surrogate pair (such as an emoji) is replaced or kept as a whole.
+ *
+ * This is a display hint, **not redaction**: it keeps the string's length and, by default, half of its characters,
+ * which is enough to recover a short secret or narrow a guess. Do not use it to keep passwords, tokens or keys out of
+ * logs; leave the secret out, or replace it whole, as [maskUrlCredentials] does for URL credentials.
  *
  * @param freq the replacement frequency (default every 2nd character, starting at index 0)
  * @return the obfuscated string

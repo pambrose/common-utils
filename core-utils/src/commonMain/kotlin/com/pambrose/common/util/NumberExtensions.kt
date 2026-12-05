@@ -24,14 +24,18 @@ import kotlin.random.Random
 /**
  * Returns a random [Int] between 0 (inclusive) and this value (exclusive).
  *
- * Extension function on [Int].
+ * Extension function on [Int]. It draws from [Random.Default], which is **not cryptographically secure**: do not use
+ * it for tokens, IDs, salts or anything else an attacker must not guess. On the JVM, `randomId()` and
+ * `newByteArraySalt()` use `SecureRandom`.
  */
 fun Int.random(): Int = Random.nextInt(this)
 
 /**
  * Returns a random [Long] between 0 (inclusive) and this value (exclusive).
  *
- * Extension function on [Long].
+ * Extension function on [Long]. It draws from [Random.Default], which is **not cryptographically secure**: do not
+ * use it for tokens, IDs, salts or anything else an attacker must not guess. On the JVM, `randomId()` and
+ * `newByteArraySalt()` use `SecureRandom`.
  */
 fun Long.random(): Long = Random.nextLong(this)
 

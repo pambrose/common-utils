@@ -142,7 +142,7 @@ Redis client utilities and extensions.
 Common base classes and interfaces for scripting engines.
 
 - Abstract engine implementations
-- Script pool management
+- Script pool management, with timed evaluations that interrupt a runaway script
 - Expression evaluator frameworks
 
 #### [**script-utils-java**](script-utils-java/README.md)
@@ -176,7 +176,7 @@ Python (Jython) script engine integration.
 Email sending utilities using Resend.
 
 - Email composition and sending via Resend API
-- Resend webhook message handling
+- Resend webhook signature verification and payload decoding
 - HTML email bodies built with kotlinx-html, with an embedded stylesheet
 
 #### [**recaptcha-utils**](recaptcha-utils/README.md)
@@ -196,9 +196,10 @@ Service lifecycle and configuration management.
 - Admin interface configuration
 - Metrics service serving a Prometheus registry (text format or OpenMetrics)
 - Opt-in JVM and process metrics, including buffer pool, JIT compilation and native memory
-- Admin and metrics servers that can bind to a single interface
+- Admin and metrics servers that bind loopback unless told otherwise, and take servlet filters, such as one that
+  requires authentication
 - Servlet service management
-- Zipkin reporting service
+- Zipkin reporting service, over HTTP or HTTPS
 
 ## Installation
 
@@ -371,4 +372,5 @@ Licensed under the Apache License, Version 2.0. See [License.txt](License.txt) f
 
 ## Support
 
-For questions, issues, or contributions, please use the GitHub issue tracker.
+For questions, issues, or contributions, please use the GitHub issue tracker. Report a security vulnerability
+privately instead, as [SECURITY.md](SECURITY.md) describes.

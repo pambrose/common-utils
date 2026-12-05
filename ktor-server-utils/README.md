@@ -26,7 +26,8 @@ Each helper exists on both `ApplicationCall` and `RoutingContext`, so it works w
 
 ### Response Utilities
 
-`respondWith` defaults to `ContentType.Text.Html`. The block may be suspending.
+`respondWith` defaults to `ContentType.Text.Html`, so escape any request data the block returns, or pass
+`ContentType.Text.Plain`. The block may be suspending.
 
 ```kotlin
 import com.pambrose.common.response.redirectTo
@@ -70,13 +71,21 @@ get("/page") {
 ### Request URI Prefix
 
 ```kotlin
+import com.pambrose.common.response.respondWith
 import com.pambrose.common.response.uriPrefix
+import io.ktor.http.ContentType
+import io.ktor.server.plugins.origin
 
 get("/whoami") {
-  // e.g. "https://example.com:443"
-  call.respondWith { call.request.origin.uriPrefix }
+  // e.g. "https://example.com:443", as plain text, since the client chooses the host
+  call.respondWith(ContentType.Text.Plain) { call.request.origin.uriPrefix }
 }
 ```
+
+The prefix of `call.request.origin` is client-supplied. Its host and port come from the `Host` header and, when Ktor's
+`XForwardedHeaders` or `ForwardedHeaders` plugin is installed, its scheme, host and port come from the
+`X-Forwarded-*` or `Forwarded` headers the client sends. Don't use it to build absolute links that leave the request,
+such as those in emails: take the application's public URL from configuration instead.
 
 ### Heroku HTTPS Redirect
 
@@ -85,28 +94,39 @@ unless an exclusion predicate matches. The redirect goes to the configured `host
 host when `host` is not set, and keeps the path and query string exactly as the client sent them (order, case and
 encoding), so signed URLs survive the redirect.
 
-Set `host` explicitly unless an upstream router (such as Heroku's) only forwards requests addressed to your
-application's own domains. Without it, the redirect goes to whatever host the client names in its `Host` header, so
-a client that reaches the application directly can send `Host: evil.example` and get redirected there.
+Always set `host`. Without it, the redirect goes to the request's host, `call.request.origin.serverHost`, which the
+client chooses: the `Host` header or, when Ktor's `XForwardedHeaders` or `ForwardedHeaders` plugin is installed (as
+apps behind a proxy often do, for the scheme and the client's address), the `X-Forwarded-Host` (or
+`X-Forwarded-Server`) or `Forwarded: host=` value. A router that routes on `Host`, such as Heroku's, does not check
+those headers, so with `XForwardedHeaders` installed, `GET /login` with `X-Forwarded-Host: evil.example` is
+redirected to `https://evil.example/login`, a 301 that a shared cache can then serve to other clients. Without the
+plugins, a client that reaches the application directly can send `Host: evil.example` instead.
+
+An application that serves several domains, and so cannot set `host`, should list them in `allowedHosts`. A request
+whose host (compared case-insensitively, ignoring a trailing dot) is not listed then gets `400 Bad Request`, and one
+that is listed is redirected to its own host. `allowedHosts` is ignored when `host` is set.
 
 `host` must be an ASCII host name (punycode for an internationalized one), an IPv4 address or a bracketed IPv6
-literal, with no scheme, userinfo or path; anything else makes `install` throw `IllegalArgumentException`. Set the
-port with `sslPort`. A `:port` (1 to 65535) appended to `host`, such as `myapp.example.com:8443`, is still accepted
-for compatibility and is used as given, so leave `sslPort` at its default in that case. Instead of a redirect, a
-request gets `400 Bad Request` when:
+literal, with no scheme, userinfo or path, and so must each `allowedHosts` entry, which takes no port either; anything
+else makes `install` throw `IllegalArgumentException`. Set the port with `sslPort`. A `:port` (1 to 65535) appended
+to `host`, such as `myapp.example.com:8443`, is still accepted for compatibility and is used as given, so leave
+`sslPort` at its default in that case. Instead of a redirect, a request gets `400 Bad Request` when:
 
 - its request target is neither origin-form (`/path?query`) nor an absolute-form `http://` or `https://` URI. Only
   the path and query of an absolute-form target are kept, so `GET http://anyhost/hello?b=2&a=1` redirects to
   `https://<host>/hello?b=2&a=1`, while targets such as `@evil.example/phish` or `.evil.example/phish`, which would
   otherwise become part of the redirect's host, are refused.
-- `host` is not set and the request's host is not a valid host name or IP literal.
+- `host` is not set and the request's host is not a valid host name or IP literal, or is not in `allowedHosts`
+  when that is not empty.
 
 ```kotlin
 import com.pambrose.common.features.HerokuHttpsRedirect
 import io.ktor.server.application.install
 
 install(HerokuHttpsRedirect) {
-  host = "myapp.herokuapp.com" // recommended; defaults to the request's Host header
+  host = "myapp.herokuapp.com" // recommended: without it, the client chooses the redirect host
+  // or, for an app that serves several domains, in place of host:
+  // allowedHosts = listOf("myapp.herokuapp.com", "www.myapp.example")
   sslPort = 443              // defaults to the HTTPS default port
   permanentRedirect = true   // the default: 301; set false for a 302
 
@@ -118,8 +138,8 @@ install(HerokuHttpsRedirect) {
 }
 ```
 
-Configuration properties are `host`, `sslPort`, `permanentRedirect` and `excludePredicates`; the three
-`exclude*` helpers append to that predicate list.
+Configuration properties are `host`, `allowedHosts`, `sslPort`, `permanentRedirect` and `excludePredicates`; the
+three `exclude*` helpers append to that predicate list.
 
 `excludePrefix` and `excludeSuffix` match the path the redirect would keep, so an absolute-form request is excluded
 exactly when its origin-form equivalent is: `GET http://myapp.example.com/health` matches `excludePrefix("/health")`.
@@ -201,9 +221,10 @@ dependencies {
 
 ### Heroku
 
-- `class HerokuHttpsRedirect` — properties `host` (nullable), `redirectPort`, `permanent`, `excludePredicates`
-- `HerokuHttpsRedirect.Configuration` — `host` (default `null`), `sslPort` (default 443),
-  `permanentRedirect` (default `true`), `excludePredicates`, `excludePrefix(pathPrefix)`,
+- `class HerokuHttpsRedirect` — properties `host` (nullable), `allowedHosts`, `redirectPort`, `permanent`,
+  `excludePredicates`
+- `HerokuHttpsRedirect.Configuration` — `host` (default `null`), `allowedHosts` (default empty), `sslPort`
+  (default 443), `permanentRedirect` (default `true`), `excludePredicates`, `excludePrefix(pathPrefix)`,
   `excludeSuffix(pathSuffix)`, `exclude(predicate)`
 - `typealias CallPredicate = (ApplicationCall) -> Boolean`
 
@@ -247,6 +268,9 @@ dependencies {
 - `HerokuHttpsRedirect` relies on `x-forwarded-proto`; behind a proxy that does not set it, no redirect
   occurs
 - Exclude health and metrics endpoints from the redirect so probes are not bounced
+- `HerokuHttpsRedirect` logs each redirect and each `400` at DEBUG, and each request it lets through at TRACE. The
+  logs name the request's path, never its query string, which can carry tokens such as those in password-reset or
+  signed links
 - No server engine is pulled in — add the Ktor engine you want (CIO, Netty, …) yourself
 
 ## License

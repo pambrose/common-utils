@@ -581,7 +581,13 @@ object RedisUtils {
    * single node: Jedis rejects a [pattern] without a `{hash-tag}` with [IllegalArgumentException], and with one it
    * returns only the keys in that tag's slot. To scan every node of a cluster, use Jedis' own `scanIteration`.
    *
-   * @param pattern the glob-style pattern to match keys against (e.g., `"user:*"`)
+   * **Security:** [pattern] is a Redis glob, in which `*`, `?` and `[...]` are wildcards and `\` escapes. A pattern
+   * built from request data must pass that data through [escapeGlob] first: in `"session:$userId:*"`, a `userId`
+   * of `*` would match every user's session keys, while `"session:${userId.escapeGlob()}:*"` matches only the keys
+   * of a user named `*`.
+   *
+   * @param pattern the glob-style pattern to match keys against (e.g., `"user:*"`); escape any part that comes from
+   *   request data with [escapeGlob]
    * @param count a hint to Redis for how many keys to return per SCAN iteration
    * @return a [Sequence] of matching key names
    */
@@ -600,4 +606,34 @@ object RedisUtils {
         cursorVal = res.cursor
       }
     }
+
+  // The characters a Redis glob gives a meaning outside a [...] class. Redis' pattern matcher (stringmatchlen) takes
+  // the character after a backslash literally, and every other character outside a class is a literal already.
+  private const val GLOB_METACHARACTERS = "*?[]\\"
+
+  /**
+   * Escapes this string for use as literal text in a Redis glob pattern, such as a [scanKeys] pattern or the
+   * pattern of `KEYS`, `SCAN ... MATCH`, `HSCAN`, `SSCAN` or `ZSCAN`.
+   *
+   * Each glob metacharacter (`*`, `?`, `[`, `]` and `\`) gets a backslash before it, so the result matches only the
+   * original text. Build a pattern from request data with it, as in `"session:${userId.escapeGlob()}:*"`: without
+   * it, a `userId` of `*` matches every user's session keys.
+   *
+   * Every other character is left as it is. That includes `^` and `-`, which mean something only inside a `[...]`
+   * class, so the result is for use outside one; don't put it between brackets. Leaving them alone keeps ordinary
+   * ids, such as UUIDs, unchanged, so a cluster `{hash-tag}` built from one still names the key's slot.
+   *
+   * Escaping is not idempotent: escape each value once, as it is put into the pattern.
+   *
+   * @return this string with a backslash before each glob metacharacter
+   */
+  fun String.escapeGlob(): String {
+    val escaped = StringBuilder(length)
+    for (c in this) {
+      if (c in GLOB_METACHARACTERS)
+        escaped.append('\\')
+      escaped.append(c)
+    }
+    return escaped.toString()
+  }
 }

@@ -10,6 +10,11 @@ build/
 
 .jython_cache
 
+# Heap dumps. gradle.properties turns on -XX:+HeapDumpOnOutOfMemoryError with no path, and a Gradle daemon's working
+# directory is the checkout while it builds it, so an OutOfMemoryError leaves java_pid<N>.hprof here. A dump holds
+# everything the JVM held, secrets included, so none may be committed.
+*.hprof
+
 # Kotlin/JS-Wasm package lockfiles must be tracked for reproducible builds
 # (a user-global ignore may exclude *.lock, so re-include them explicitly).
 !kotlin-js-store/**/yarn.lock

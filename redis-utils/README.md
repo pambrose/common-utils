@@ -19,6 +19,7 @@ without handling connection failures yourself, and scan keys lazily.
 ### Keys
 
 - **`scanKeys(pattern)`**: a lazy `Sequence` of matching keys, built on `SCAN`
+- **`escapeGlob()`**: escapes request data for use as literal text in a `scanKeys` (or any Redis glob) pattern
 
 ## Usage Examples
 
@@ -120,6 +121,24 @@ client.scanKeys("user:*").forEach { key -> println(key) }
 
 `count`, which defaults to 100, is a hint for how many keys each `SCAN` call returns.
 
+⚠️ **Escape request data before putting it in a pattern.** The pattern is a Redis glob, so `*`, `?` and `[...]`
+in it are wildcards and `\` escapes. In `"session:$userId:*"`, a `userId` of `*` matches every user's session
+keys. `escapeGlob()` puts a backslash before each of `*`, `?`, `[`, `]` and `\`, so the value matches only itself:
+
+```kotlin
+import com.pambrose.common.redis.RedisUtils.escapeGlob
+import com.pambrose.common.redis.RedisUtils.scanKeys
+
+// Matches session:*:token only, not session:alice:token
+client.scanKeys("session:${userId.escapeGlob()}:*").forEach { key -> println(key) }
+```
+
+`escapeGlob()` leaves every other character alone, `^` and `-` included, since those are special only inside a
+`[...]` class: don't put its result between brackets. Ordinary ids such as UUIDs come through unchanged, so a cluster
+`{hash-tag}` built from one still names the key's slot. Escape each value once; escaping twice escapes the added
+backslashes too. The same applies to any pattern you pass to Jedis yourself (`KEYS`, `SCAN ... MATCH`, `HSCAN`,
+`SSCAN`, `ZSCAN`).
+
 `scanKeys` is for a standalone server. On a cluster client (`RedisClusterClient`) Jedis sends `SCAN` to one node:
 it rejects a pattern without a `{hash-tag}`, and with one it returns only that tag's slot. Use Jedis'
 `scanIteration` to scan a whole cluster.
@@ -136,6 +155,7 @@ it rejects a pattern without a `{hash-tag}`, and with one it returns only that t
 - `fun <T> RedisClient.withNonNullRedisPool(printStackTrace = false, block: (RedisClient) -> T): T?`
 - `suspend fun <T> RedisClient.withSuspendingRedisPool(...)` and `withSuspendingNonNullRedisPool(...)`
 - `fun UnifiedJedis.scanKeys(pattern: String, count: Int = 100): Sequence<String>`
+- `fun String.escapeGlob(): String`
 - Constants `REDIS_MAX_POOL_SIZE`, `REDIS_MAX_IDLE_SIZE`, `REDIS_MIN_IDLE_SIZE`, `REDIS_MAX_WAIT_SECS`,
   `UNLIMITED_POOL_SIZE`
 

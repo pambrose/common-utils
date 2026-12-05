@@ -6,15 +6,29 @@ Google's siteverify endpoint, and kotlinx.html helpers that load the reCAPTCHA s
 The verification and HTML helpers are members of the `RecaptchaService` object, so bring it into scope with
 `with(RecaptchaService) { ... }` at the call site.
 
+## Supported reCAPTCHA Versions
+
+- **reCAPTCHA v2 "I'm not a robot" checkbox**: fully supported. `loadRecaptchaScript` and `recaptchaWidget` render
+  it, and `validateRecaptcha` verifies the token it submits. An invisible v2 widget's token verifies the same way,
+  but the helpers do not render one
+- **reCAPTCHA v3**: verification only. The widget helpers do not render v3; your page runs `grecaptcha.execute`
+  itself and submits the token in a `g-recaptcha-response` form field. Google reports a valid v3 token as a
+  success whatever its score, so configure `recaptchaMinScore` and `recaptchaExpectedAction`
+  (see [Response Checks](#response-checks))
+- **reCAPTCHA Enterprise**: not supported. Its assessments use a different API
+
 ## Features
 
 ### Configuration
 
-- **`RecaptchaConfig`**: supplies `isRecaptchaEnabled`, `recaptchaSiteKey` and `recaptchaSecretKey`
+- **`RecaptchaConfig`**: supplies `isRecaptchaEnabled`, `recaptchaSiteKey` and `recaptchaSecretKey`, plus the
+  optional response checks `recaptchaExpectedHostnames`, `recaptchaMinScore` and `recaptchaExpectedAction`
+- **`checkRecaptchaConfig(config)`**: reports, and logs, an enabled but misconfigured reCAPTCHA, for a startup check
 
 ### Verification
 
-- **`validateRecaptcha(config, params)`**: verifies the submitted token, responding `400` itself when it fails
+- **`validateRecaptcha(config, params)`**: verifies the submitted token and the configured response checks,
+  responding `400` itself when either fails
 
 ### HTML Helpers
 
@@ -53,6 +67,55 @@ shown whose response cannot actually be verified server-side.
 Enabled with a key missing is a configuration mistake that leaves no bot protection at all, so it does not pass
 silently: a warning is logged the first time the gate sees it. The flag behind that warning is process-wide, so
 the message appears once no matter how many requests pass through.
+
+The gate first sees the config when one of the helpers is called, that is when a page first renders the widget or
+a form is first submitted, which can be long after the application started. To see the warning in the startup
+log, or to refuse to start, check the config when the application starts:
+
+```kotlin
+import com.pambrose.common.recaptcha.RecaptchaService
+import io.ktor.server.application.Application
+
+fun Application.module() {
+  // Logs the enabled-but-misconfigured warning now, rather than on the first request
+  val recaptchaReady = RecaptchaService.checkRecaptchaConfig(AppConfig)
+  check(recaptchaReady || !AppConfig.isRecaptchaEnabled) { "reCAPTCHA is enabled without both keys" }
+}
+```
+
+`checkRecaptchaConfig` returns `true` only when reCAPTCHA is enabled with both keys. It logs the warning on every
+call that finds a key missing, and the helpers then do not log it again.
+
+### Response Checks
+
+Google reports a token as valid whenever it was issued for your site key, so `success` alone does not say where
+the token was solved or, for v3, how likely the user is to be a bot. Three optional `RecaptchaConfig` members
+add those checks; each defaults to off.
+
+```kotlin
+object AppConfig : RecaptchaConfig {
+  // ...the three members above, then:
+  override val recaptchaExpectedHostnames = setOf("example.com", "www.example.com")
+  override val recaptchaMinScore = 0.5                // v3 only
+  override val recaptchaExpectedAction = "signup"    // v3 only
+}
+```
+
+| Member                       | Default      | Rejects a token when                                                                 |
+|------------------------------|--------------|--------------------------------------------------------------------------------------|
+| `recaptchaExpectedHostnames` | `emptySet()` | its `hostname` is missing or not in the set (compared case-insensitively)            |
+| `recaptchaMinScore`          | `null`       | its v3 `score` is missing or below the minimum (0.0 is likely a bot, 1.0 a human)    |
+| `recaptchaExpectedAction`    | `null`       | its v3 `action` is missing or not exactly the expected one                           |
+
+- **Hostname**: list every hostname the form is served from; a subdomain does not match its parent. Google requires
+  this check when the key's "Domain/Package Name Validation" setting is turned off, because anyone can then use
+  your public site key on their own page and submit the tokens solved there to your form. With that setting on,
+  Google checks the domain itself
+- **Score**: Google suggests starting at 0.5 and adjusting from the scores your traffic receives
+- **Action**: use the action name your page passes to `grecaptcha.execute`, so a token minted for a harmless
+  action cannot be spent on a sensitive one. A route that accepts several actions needs a config per action
+- A configured check fails closed: a reply missing the field it checks is rejected, so a v2 token fails a score
+  or action check
 
 ### Rendering the Widget
 
@@ -116,9 +179,10 @@ and returns `true` when verification succeeds or when reCAPTCHA is not fully con
 | Not fully configured                                    | none                                    | `true`  |
 | Token missing or blank                                  | `400` `reCAPTCHA verification required` | `false` |
 | Google reports `success: false`                         | `400` `reCAPTCHA verification failed`   | `false` |
+| Google reports success, but a configured check fails    | `400` `reCAPTCHA verification failed`   | `false` |
 | Verification could not be completed                     | `400` `reCAPTCHA verification failed`   | `false` |
 | Reply is not a 2xx, or its body is not a valid response | `400` `reCAPTCHA verification failed`   | `false` |
-| Google reports `success: true` in a 2xx reply           | none                                    | `true`  |
+| `success: true` in a 2xx reply, every check passing     | none                                    | `true`  |
 
 A call after `RecaptchaService.close()` is verified like any other: it builds a new client (see [Shutdown](#shutdown)).
 
@@ -126,7 +190,8 @@ The verification request is a form POST to `https://www.google.com/recaptcha/api
 and `response`, plus `remoteip` when one is available. That address comes from `call.request.origin.remoteAddress`
 rather than `remoteHost`, because Google expects an IP and `remoteHost` can be a reverse-DNS hostname.
 
-Each key is read from the config once per call, and the value that passed the gate is the one used.
+Each key and each response check is read from the config once per call, and the value that passed the gate is
+the one used. A rejected check is logged at warn level with its reason.
 
 Errors reaching or decoding Google's response are logged and treated as a failed verification. So is a reply
 with a non-2xx status, even when its body would parse. There is one deliberate exception: a
@@ -166,6 +231,9 @@ so a verification after `close()` builds a new client (and logs that at info lev
 - `val isRecaptchaEnabled: Boolean`
 - `val recaptchaSiteKey: String?`
 - `val recaptchaSecretKey: String?`
+- `val recaptchaExpectedHostnames: Set<String>` — default `emptySet()`, no hostname check
+- `val recaptchaMinScore: Double?` — default `null`, no score check
+- `val recaptchaExpectedAction: String?` — default `null`, no action check
 
 ### `RecaptchaService`
 
@@ -174,6 +242,8 @@ so a verification after `close()` builds a new client (and logs that at info lev
   — throws `CancellationException` if the surrounding coroutine is cancelled
 - `fun HEAD.loadRecaptchaScript(config: RecaptchaConfig)`
 - `fun FlowContent.recaptchaWidget(config: RecaptchaConfig)`
+- `fun checkRecaptchaConfig(config: RecaptchaConfig): Boolean` — `true` when enabled with both keys; logs the
+  enabled-but-misconfigured warning
 - `override fun close()`
 
 ## Dependencies
@@ -221,8 +291,12 @@ dependencies {
 ⚠️ **A disabled or partly configured reCAPTCHA lets every request through.**
 
 - `validateRecaptcha` returns `true` when reCAPTCHA is not fully configured. That is what makes local and test
-  environments usable, but it means production must be verified as enabled *with both keys set* — watch for the
-  enabled-but-misconfigured warning at startup
+  environments usable, but it means production must be verified as enabled *with both keys set*. The helpers log
+  the enabled-but-misconfigured warning only when they first see the config, on the first rendered form or
+  submission, so call `checkRecaptchaConfig` at startup to log it then, or to refuse to start
+- If the key's "Domain/Package Name Validation" is off, set `recaptchaExpectedHostnames`: otherwise a token solved
+  on any site that embeds your public site key passes
+- A v3 token passes on `success` alone unless `recaptchaMinScore` and `recaptchaExpectedAction` are set
 - Keep the secret key server-side only. The site key is public and appears in rendered HTML; the secret key is
   sent only in the server-to-server siteverify request
 - reCAPTCHA is one signal, not an authorization check — keep your own rate limiting and validation in place

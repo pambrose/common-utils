@@ -140,7 +140,7 @@ class GrpcDslTests : StringSpec() {
 
       server.start()
 
-      // No tlsContext argument: an in-process channel needs none, and the default matches server().
+      // No tlsContext argument: the in-process transport ignores it, so its TLS default does not apply here.
       val channel =
         GrpcDsl.channel(inProcessServerName = serverName) {
           channelBlockCalled = true
@@ -319,6 +319,19 @@ class GrpcDslTests : StringSpec() {
         GrpcDsl.channel(hostName = "localhost", port = 15556, tlsContext = PLAINTEXT_CONTEXT) {}
 
         verify(exactly = 1) { builder.usePlaintext() }
+        verify(exactly = 0) { builder.useTransportSecurity() }
+        verify(exactly = 0) { builder.sslContext(any()) }
+      }
+    }
+
+    // SA-029: until 6.0.0 the default was PLAINTEXT_CONTEXT, the reverse of grpc-java's own TLS default. With no
+    // SslContext set, grpc builds GrpcSslContexts.forClient(), which verifies against the JVM default trust store.
+    "a Netty channel built without a tlsContext uses TLS with grpc's default context" {
+      withStubbedNettyChannelBuilder { builder ->
+        GrpcDsl.channel(hostName = "localhost", port = 15561) {}
+
+        verify(exactly = 1) { builder.useTransportSecurity() }
+        verify(exactly = 0) { builder.usePlaintext() }
         verify(exactly = 0) { builder.sslContext(any()) }
       }
     }

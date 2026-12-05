@@ -438,6 +438,7 @@ class GenericServiceTests : StringSpec() {
     initGuardTests()
     servletInitTests()
     serverExposureTests()
+    bindAddressTests()
     errorPageTests()
     lifecycleLoggingTests()
   }
@@ -500,7 +501,7 @@ class GenericServiceTests : StringSpec() {
     }
 
     "Ktor service with admin enabled starts and stops" {
-      // No requests are sent, so the default of every interface is safe here.
+      // No host binds loopback, as LOOPBACK does.
       val service = TestKtorService(admin = enabledAdmin().copy(host = null))
       service.isAdminEnabled shouldBe true
 
@@ -752,10 +753,12 @@ class GenericServiceTests : StringSpec() {
       flagsPassed shouldBe oneFlagEach.indices.map { index -> List(oneFlagEach.size) { it == index } }
     }
 
-    "the Zipkin URL has a single slash before the path, whether or not the path has a leading slash" {
-      ["api/v2/spans", "/api/v2/spans"].forEach { path ->
-        TestJettyService(zipkin = disabledZipkin.copy(enabled = true, path = path))
-          .zipkinReporterService.toString() shouldContain "url=http://localhost:9411/api/v2/spans"
+    "the Zipkin URL has the configured scheme, and one slash before the path whether or not the path has one" {
+      ["http", "https"].forEach { scheme ->
+        ["api/v2/spans", "/api/v2/spans"].forEach { path ->
+          TestJettyService(zipkin = disabledZipkin.copy(enabled = true, path = path, scheme = scheme))
+            .zipkinReporterService.toString() shouldContain "url=$scheme://localhost:9411/api/v2/spans"
+        }
       }
     }
 
@@ -890,17 +893,41 @@ class GenericServiceTests : StringSpec() {
         canConnect(checkNotNull(reachableNonLoopbackAddress), service.adminPort) shouldBe false
       }
     }
+  }
 
-    "admin and metrics servers still bind every interface when no host is configured"
+  private fun bindAddressTests() {
+    // Since 6.0.0, a server whose host is not set binds loopback, where it used to bind every interface.
+    "admin and metrics servers bind only loopback when no host is configured, on both variants"
       .config(enabledOrReasonIf = needsNonLoopbackAddress) {
-        TestJettyService(
-          admin = enabledAdmin().copy(host = null),
-          metrics = enabledMetrics().copy(host = null),
-        ).use { service ->
-          service.startSync()
-          val address = checkNotNull(reachableNonLoopbackAddress)
-          canConnect(address, service.adminPort) shouldBe true
-          canConnect(address, service.metricsService.boundPort) shouldBe true
+        Variant.entries.forEach { variant ->
+          variant.newService(admin = disabledAdmin.copy(enabled = true), metrics = enabledMetrics().copy(host = null))
+            .use { service ->
+              service.startSync()
+              val address = checkNotNull(reachableNonLoopbackAddress)
+              withClue(variant) {
+                canConnect(address, service.adminPort) shouldBe false
+                canConnect(address, service.metricsService.boundPort) shouldBe false
+              }
+            }
+        }
+      }
+
+    "admin and metrics servers bind every interface when host is 0.0.0.0, on both variants"
+      .config(enabledOrReasonIf = needsNonLoopbackAddress) {
+        Variant.entries.forEach { variant ->
+          val everywhere = "0.0.0.0"
+          variant.newService(
+            admin = enabledAdmin().copy(host = everywhere),
+            metrics = enabledMetrics().copy(host = everywhere),
+          )
+            .use { service ->
+              service.startSync()
+              val address = checkNotNull(reachableNonLoopbackAddress)
+              withClue(variant) {
+                canConnect(address, service.adminPort) shouldBe true
+                canConnect(address, service.metricsService.boundPort) shouldBe true
+              }
+            }
         }
       }
   }

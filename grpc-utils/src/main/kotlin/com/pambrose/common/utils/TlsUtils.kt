@@ -62,7 +62,12 @@ data class TlsContext(
       "TLS ${if (mutualAuth) "with mutual auth" else "(no mutual auth)"}"
 
   companion object {
-    /** A [TlsContext] representing a plaintext (non-TLS) connection. */
+    /**
+     * A [TlsContext] representing a plaintext (non-TLS) connection.
+     *
+     * It is the default for [com.pambrose.common.dsl.GrpcDsl.server]. [com.pambrose.common.dsl.GrpcDsl.channel]
+     * defaults to TLS since 6.0.0, so pass this to it explicitly for a plaintext channel.
+     */
     val PLAINTEXT_CONTEXT = TlsContext(null, false)
   }
 }

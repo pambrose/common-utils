@@ -22,23 +22,38 @@ import javax.script.ScriptEngineManager
 import javax.script.ScriptException
 
 /**
- * Abstract base class that wraps a JSR 223 [ScriptEngine] resolved by file extension.
+ * Abstract base class that wraps a JSR 223 [ScriptEngine], resolved by file extension or created by the subclass.
  *
- * Subclasses specify the script language via the [extension] parameter (e.g., `"kts"` for Kotlin,
- * `"py"` for Python, `"java"` for Java).
- *
- * @param extension the file extension used to look up the script engine (e.g., `"kts"`, `"py"`, `"java"`)
- * @throws ScriptException if no engine is found for the given extension
+ * Subclasses usually specify the script language via the `extension` constructor parameter (e.g., `"kts"` for Kotlin,
+ * `"py"` for Python, `"java"` for Java). One that needs an engine the extension lookup cannot give it, such as a
+ * subclass of the registered engine, passes the engine itself instead.
  */
 @Suppress("AbstractClassCanBeConcreteClass")
-abstract class AbstractEngine(
-  extension: String,
-) : Closeable {
-  /** The underlying JSR 223 script engine for this extension. */
-  protected val scriptEngine: ScriptEngine =
-    scriptManager.getEngineByExtension(extension)
-      ?: ScriptEngineManager().getEngineByExtension(extension)
-      ?: throw ScriptException("Unrecognized script extension: $extension")
+abstract class AbstractEngine : Closeable {
+  /** The underlying JSR 223 script engine. */
+  protected val scriptEngine: ScriptEngine
+
+  /**
+   * Wraps the engine registered for [extension].
+   *
+   * @param extension the file extension used to look up the script engine (e.g., `"kts"`, `"py"`, `"java"`)
+   * @throws ScriptException if no engine is found for the given extension
+   */
+  constructor(extension: String) {
+    scriptEngine =
+      scriptManager.getEngineByExtension(extension)
+        ?: ScriptEngineManager().getEngineByExtension(extension)
+        ?: throw ScriptException("Unrecognized script extension: $extension")
+  }
+
+  /**
+   * Wraps [scriptEngine], which the subclass created itself rather than looking it up by extension.
+   *
+   * @param scriptEngine the engine to wrap
+   */
+  protected constructor(scriptEngine: ScriptEngine) {
+    this.scriptEngine = scriptEngine
+  }
 
   /**
    * The underlying JSR 223 script engine for this extension.

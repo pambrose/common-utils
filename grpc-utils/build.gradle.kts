@@ -22,5 +22,7 @@ dependencies {
         runtimeOnly(variantOf(libs.netty.tcnative) { classifier(platform) })
     }
 
+    // On the test compile classpath, not only the runtime one, so a spec can capture GrpcDsl's log lines.
+    testImplementation(libs.logback.classic)
     testImplementation(libs.mockk)
 }

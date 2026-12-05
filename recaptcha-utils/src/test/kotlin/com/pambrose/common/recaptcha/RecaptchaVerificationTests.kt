@@ -39,16 +39,20 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.html.body
+import kotlinx.html.stream.createHTML
 
 /**
  * Covers verification behavior that the routing tests do not: coroutine cancellation, what is sent as
- * `remoteip`, how often the config is read, use after `close()`, and the enabled-but-misconfigured case.
+ * `remoteip`, how often the config is read, use after `close()`, and the enabled-but-misconfigured case, both on
+ * the request path and through the startup check.
  */
 class RecaptchaVerificationTests : StringSpec() {
   init {
     verificationRequestTests()
     serviceStateTests()
     unconfiguredTests()
+    startupCheckTests()
   }
 
   private fun verificationRequestTests() {
@@ -95,6 +99,9 @@ class RecaptchaVerificationTests : StringSpec() {
           every { isRecaptchaEnabled } returns true
           every { recaptchaSiteKey } returns "site"
           every { recaptchaSecretKey } returnsMany ["secret", null]
+          every { recaptchaExpectedHostnames } returns emptySet()
+          every { recaptchaMinScore } returns null
+          every { recaptchaExpectedAction } returns null
         }
       val engine = successEngine()
 
@@ -187,6 +194,51 @@ class RecaptchaVerificationTests : StringSpec() {
               bodyAsText() shouldBe "passed"
             }
           }
+          logs()
+        }
+
+      events.count { it.level == Level.WARN } shouldBe 0
+    }
+  }
+
+  private fun startupCheckTests() {
+    // The request-path warning appears only once a helper first sees the config, which can be long after startup.
+    // checkRecaptchaConfig lets an application surface the fail-open state while it starts.
+    "checkRecaptchaConfig warns on every call about an enabled but misconfigured reCAPTCHA" {
+      val misconfigured = recaptchaConfig(enabled = true, siteKey = null, secretKey = "secret")
+      RecaptchaService.misconfiguredWarningLogged.store(false)
+
+      val (results, events) =
+        capturingRecaptchaLogs { logs ->
+          List(2) { RecaptchaService.checkRecaptchaConfig(misconfigured) } to logs()
+        }
+
+      results shouldBe [false, false]
+      events.filter { it.level == Level.WARN }.map { it.formattedMessage }.forEach { it shouldContain "reCAPTCHA" }
+      events.count { it.level == Level.WARN } shouldBe 2
+    }
+
+    // The startup check counts as the first sighting, so requests do not repeat the warning.
+    "after checkRecaptchaConfig has warned, the helpers do not warn again" {
+      val misconfigured = recaptchaConfig(enabled = true, siteKey = "site", secretKey = " ")
+      RecaptchaService.misconfiguredWarningLogged.store(false)
+
+      val events =
+        capturingRecaptchaLogs { logs ->
+          RecaptchaService.checkRecaptchaConfig(misconfigured) shouldBe false
+          with(RecaptchaService) { createHTML().body { recaptchaWidget(misconfigured) } }
+          logs()
+        }
+
+      events.count { it.level == Level.WARN } shouldBe 1
+    }
+
+    "checkRecaptchaConfig returns whether reCAPTCHA is fully configured, warning about neither case" {
+      val events =
+        capturingRecaptchaLogs { logs ->
+          RecaptchaService.checkRecaptchaConfig(recaptchaConfig(true, "site", "secret")) shouldBe true
+          RecaptchaService.checkRecaptchaConfig(recaptchaConfig(false, "site", "secret")) shouldBe false
+          RecaptchaService.checkRecaptchaConfig(recaptchaConfig(false, null, null)) shouldBe false
           logs()
         }
 

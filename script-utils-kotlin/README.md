@@ -8,12 +8,13 @@ typed variable bindings, `KotlinExprEvaluator` for one-off expressions, and a fi
 ### Scripts
 
 - **`KotlinScript`**: evaluates Kotlin source, with host values bound as typed `val` declarations
-- **`KotlinScriptPool`**: a fixed-size pool of `KotlinScript` instances, reset between borrowers
+- **`KotlinScriptPool`**: a fixed-size pool of `KotlinScript` instances, reset between borrowers, with optional timeouts
 
 ### Expressions
 
 - **`KotlinExprEvaluator`**: evaluates a Kotlin expression as a `Boolean` (`eval`) or as any value (`compute`)
-- **`KotlinExprEvaluatorPool`**: a fixed-size pool of evaluators, with suspending and blocking entry points
+- **`KotlinExprEvaluatorPool`**: a fixed-size pool of evaluators, with suspending and blocking entry points and optional
+  timeouts
 
 ## Usage Examples
 
@@ -157,9 +158,10 @@ so call `resetContext()` on a long-lived evaluator, or borrow from a pool, which
 
 A `KotlinExprEvaluatorPool` resets an evaluator every `resetEvery` returns, 20 by default, rather than every time. A
 fresh REPL costs several times an evaluation: with one evaluator, resetting on every return took about 415 ms per
-pooled evaluation, against 97 ms when resetting every 20 returns. Between resets,
-anything an expression declares stays visible to the evaluator's next borrowers; pass `resetEvery = 1` for full
-isolation.
+pooled evaluation, against 97 ms when resetting every 20 returns. Between resets, anything an expression declares
+stays visible to the evaluator's next borrowers; pass `resetEvery = 1` to clear declarations on every return. Even
+then, a reset clears only variables and declarations, not JVM state: a static field, a system property or a singleton
+an expression changes stays changed for every later borrower (see [Security Considerations](#security-considerations)).
 
 ### Pooling
 
@@ -169,7 +171,8 @@ and a later borrow throws `ClosedReceiveChannelException`.
 
 `KotlinScriptPool.eval` is a suspending function that borrows an instance, runs the block with the `KotlinScript` as
 receiver, and returns the instance afterwards — even if the block throws. Each returned script's context is reset, so
-variables bound in one borrow are gone in the next.
+variables bound in one borrow are gone in the next. If a reset throws, the instance is closed and a fresh one takes
+its place rather than handing the next borrower whatever the reset left behind.
 
 ```kotlin
 import com.pambrose.common.script.KotlinScriptPool
@@ -200,6 +203,42 @@ pool.use {
 
 The pool is a bounded buffer, so `blockingEval` deadlocks if it is called more than `size` times concurrently, or
 from a context that already holds the pool's only evaluator.
+
+### Timeouts
+
+Plain `eval` and `blockingEval` compile and run the code on the caller's thread, so they cannot be stopped once they
+start: `withTimeout` or cancelling the caller bounds only the wait for an instance, and a snippet that never finishes
+keeps its thread and its pooled instance for good. The overloads that take a timeout run the code on a thread of
+their own and interrupt it when the timeout expires:
+
+```kotlin
+import com.pambrose.common.script.ScriptTimeoutException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.runBlocking
+
+val evaluators = KotlinExprEvaluatorPool(size = 4)
+val scripts = KotlinScriptPool(size = 4, nullGlobalContext = false)
+
+runBlocking {
+  try {
+    evaluators.eval("1 > 0", 5.seconds)
+    scripts.eval(5.seconds) {
+      add("x", 41)
+      eval("x + 1")
+    }
+  } catch (e: ScriptTimeoutException) {
+    // compiling and running the snippet took more than 5 seconds
+  }
+}
+
+evaluators.blockingEval("1 > 0", 5.seconds)   // from a non-suspending context
+```
+
+The timeout covers compiling the snippet as well as running it, but not the wait for an instance. When it expires, the
+instance is taken out of the pool for good, a fresh one takes its place, and the call throws `ScriptTimeoutException`,
+a `ScriptException`. Cancelling the caller while the snippet runs stops it the same way. Code that ignores the
+interrupt, such as a busy `while (true) {}` loop, keeps its thread running until it returns, if it ever does;
+`Thread.sleep` and blocking I/O that responds to interrupts do stop.
 
 ### JVM Termination Guard
 
@@ -237,6 +276,8 @@ script.eval("System.currentTimeMillis() > 0") // true
 
 - `class KotlinScriptPool(size: Int, nullGlobalContext: Boolean) : AbstractScriptPool<KotlinScript>` — `Closeable`
 - `suspend fun <R> eval(block: KotlinScript.() -> R): R` — borrows an instance, runs `block`, recycles the instance
+- `suspend fun <R> eval(timeout: Duration, block: KotlinScript.() -> R): R` — runs `block` on a thread of its own and
+  throws `ScriptTimeoutException` if it does not finish within `timeout`
 - `val size: Int`, `val isEmpty: Boolean` — `isEmpty` is an approximate, point-in-time reading
 - `close()` — closes the pool and its instances
 
@@ -251,8 +292,8 @@ script.eval("System.currentTimeMillis() > 0") // true
 
 - `class KotlinExprEvaluatorPool(size: Int, resetEvery: Int = 20) : AbstractExprEvaluatorPool<KotlinExprEvaluator>` —
   `Closeable`
-- `suspend fun eval(expr: String): Boolean`
-- `fun blockingEval(expr: String): Boolean`
+- `suspend fun eval(expr: String): Boolean`, `suspend fun eval(expr: String, timeout: Duration): Boolean`
+- `fun blockingEval(expr: String): Boolean`, `fun blockingEval(expr: String, timeout: Duration): Boolean`
 - `val size: Int`, `val isEmpty: Boolean`, `close()`
 
 ## Dependencies
@@ -306,6 +347,52 @@ Also see:
 * Use of bindings explained here: https://discuss.kotlinlang.org/t/jsr223-bindings/9556
 * https://github.com/JetBrains/kotlin/tree/master/libraries/examples/scripting
 * https://stackoverflow.com/questions/44781462/kotlin-jsr-223-scriptenginefactory-within-the-fat-jar-cannot-find-kotlin-compi
+
+## Security Considerations
+
+⚠️ **This module is not a sandbox.** Evaluated Kotlin is compiled and run in the host JVM with the host's full
+privileges, and can reach any class the host can.
+
+- **Don't build code from user data.** `eval` and `compute` run whole Kotlin programs, so text spliced into the code is
+  code. Here a `userName` of `" + run { java.io.File("app.db").delete(); "" } + "` closes the string literal and runs
+  code of its own:
+
+  ```kotlin
+  evaluatorPool.eval("\"$userName\" == \"admin\"") // code injection
+  ```
+
+  An expression evaluator takes nothing but code, so pass data through a `KotlinScript`, or a `KotlinScriptPool`, and
+  refer to it by name in fixed code. A value bound with `add` is data, whatever its text:
+
+  ```kotlin
+  scriptPool.eval {
+    add("userName", userName)
+    eval("""userName == "admin"""")
+  }
+  ```
+
+- **The guards are not a boundary.** The [JVM termination guard](#jvm-termination-guard) matches literal call forms,
+  and a `checkCode` override that rejects words or patterns is bypassed just as easily: a ban on `while` does not stop
+  `repeat`, recursion or `generateSequence`
+- **Pool resets are not isolation.** They clear variables and REPL declarations, not JVM state: static fields, system
+  properties, singletons and caches a snippet changes are there for the next borrower. Borrowers that must not see each
+  other's data need pools, or JVMs, of their own
+- **Timeouts are not containment.** A [timed evaluation](#timeouts) interrupts its snippet, but code that ignores
+  interrupts keeps running on its thread
+- **Fat jars and the temporary directory (upstream).** Kotlin's default JSR-223 factory
+  (`KotlinJsr223DefaultScriptEngineFactory` in kotlin-scripting-jsr223, 2.5.0 at the time of writing) builds each new
+  engine's compilation classpath from the thread's context class loader. When that classpath is a Spring Boot fat jar
+  or a WAR (`BOOT-INF/` or `WEB-INF/` classes and libs), it unpacks the nested jars into a directory under
+  `java.io.tmpdir`, which it creates by creating a temporary file, deleting it and making a directory of the same name,
+  without checking that either step worked. A local user who shares that temporary directory and wins the race owns
+  the directory, and with it the unpacked application jars: they can read them, or replace the jars that scripts are
+  compiled against. Where other users share `java.io.tmpdir`, start the JVM with
+  `-Dkotlin.jsr223.experimental.resolve.dependencies.from.context.classloader=true` (or set that system property before
+  the first `KotlinScript` or `KotlinExprEvaluator` is created), which makes the factory resolve the script's
+  dependencies from the context class loader directly instead of unpacking anything; Kotlin marks this mode
+  experimental. A private `java.io.tmpdir` also closes the race. This library does not set the property for you,
+  because it changes how every Kotlin JSR-223 engine in the JVM resolves its dependencies
+- Run untrusted scripts in a separate process or JVM with a restrictive policy
 
 ## License
 

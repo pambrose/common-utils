@@ -224,11 +224,13 @@ class RecaptchaServiceTests : StringSpec() {
       }
     }
 
-    // These decode only because the production client sets ignoreUnknownKeys (reCAPTCHA v3 adds score and
-    // action) and coerceInputValues (a null for a field with a default). Dropping either flag fails a case.
+    // These decode only because the production client sets ignoreUnknownKeys (Android replies carry
+    // apk_package_name, and Google may add fields) and coerceInputValues (a null for a field with a default).
+    // Dropping either flag fails a case. The v3 reply passes because no check is configured.
     [
-      """{"success": true, "score": 0.9, "action": "login"}""",
+      """{"success": true, "apk_package_name": "com.example.app"}""",
       """{"success": true, "error-codes": null}""",
+      """{"success": true, "score": 0.9, "action": "login"}""",
     ].forEach { content ->
       "validateRecaptcha passes for the valid reply $content" {
         val (status, body) = postToken(respondingEngine(content))

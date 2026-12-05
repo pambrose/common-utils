@@ -69,10 +69,11 @@ fun ByteArray.isZipped() = size >= 2 && this[0] == GZIP_MAGIC.toByte() && this[1
  * If the byte array is empty, returns an empty string. If the byte array is not
  * GZIP-compressed (no GZIP magic header), returns the raw bytes decoded as UTF-8.
  *
- * @param maxBytes the largest decompressed size accepted, which guards against a small input that expands until
- *   memory runs out. Defaults to no limit.
+ * @param maxBytes the largest content size accepted, in bytes before UTF-8 decoding. For gzip input it is the
+ *   decompressed size, which guards against a small input that expands until memory runs out; input without the gzip
+ *   header is held to it as it is. Defaults to no limit.
  * @return the decompressed string content.
- * @throws IllegalArgumentException if the decompressed content is larger than [maxBytes], or [maxBytes] is
+ * @throws IllegalArgumentException if the content, decompressed or not, is larger than [maxBytes], or [maxBytes] is
  *   negative.
  * @throws IOException if the data has a GZIP header but is corrupt or truncated, such as a
  *   `java.util.zip.ZipException` or `java.io.EOFException`. Both Java forms declare it.
@@ -87,6 +88,7 @@ fun ByteArray.unzip(maxBytes: Long = Long.MAX_VALUE): String {
     }
 
     !isZipped() -> {
+      require(size <= maxBytes) { "Content is larger than $maxBytes bytes" }
       // Decode explicitly as UTF-8 to match the encoding side ([String.zip] / [ByteArray.zip]); the
       // bare String(this) used the JVM default charset and corrupted non-ASCII content on non-UTF-8 JVMs.
       String(this, StandardCharsets.UTF_8)

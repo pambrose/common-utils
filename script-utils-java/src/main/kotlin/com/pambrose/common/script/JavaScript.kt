@@ -45,12 +45,14 @@ import kotlin.reflect.KVariance
  * on a best-effort basis via [ScriptGuards]. This is a convenience against accidental termination,
  * **not** a security sandbox (see [ScriptGuards]) — run untrusted scripts in an isolated process or JVM.
  *
- * [close] does nothing, because the Java engine holds no resources to release.
+ * The engine is a java-scriptengine `JavaScriptEngine` that closes the compiler's file manager after every compilation,
+ * which java-scriptengine itself does not do: each evaluation would otherwise keep one file descriptor per classpath
+ * jar open until garbage collection. [close] does nothing, because the engine holds no resources between evaluations.
  *
  * @see AbstractScript
  * @see <a href="https://github.com/eobermuhlner/java-scriptengine">java-scriptengine</a>
  */
-class JavaScript : AbstractScript("java", false) {
+class JavaScript : AbstractScript(ClosingJavaScriptEngine(), false) {
   private val imports: MutableList<String> = []
 
   override fun isReserved(name: String) = SourceVersion.isKeyword(name)

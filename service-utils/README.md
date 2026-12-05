@@ -8,6 +8,14 @@ modules, most of them are `api` dependencies — subclassing a service puts core
 guava-utils, jetty-utils, dropwizard-utils, zipkin-utils, Dropwizard's `metrics-jmx` and the Prometheus Java client's
 `prometheus-metrics-model` on your compile classpath. See [Dependencies](#dependencies).
 
+> [!IMPORTANT]
+> **Since 6.0.0, the admin and metrics servers bind `127.0.0.1` when `host` is not set.** Before 6.0.0, an unset
+> `host` bound every interface. A Prometheus server that scrapes from another host or container, a load balancer or
+> orchestrator that probes `/ping` or `/healthcheck` from outside, or anything else that reaches these ports over
+> the network now needs `host = "0.0.0.0"` (or the address of the interface it uses) set explicitly. The endpoints
+> have no authentication of their own: see
+> [Securing the Admin and Metrics Servers](#securing-the-admin-and-metrics-servers) before exposing them.
+
 ## Features
 
 ### Service Base Classes
@@ -38,9 +46,11 @@ guava-utils, jetty-utils, dropwizard-utils, zipkin-utils, Dropwizard's `metrics-
 ### Configuration
 
 - **`AdminConfig`**, **`MetricsConfig`**, **`ZipkinConfig`**: data classes for the admin, Prometheus, and Zipkin
-  settings. `AdminConfig` and `MetricsConfig` each take an optional `host` to restrict the bind address, while
-  `ZipkinConfig`'s required `hostname` names the Zipkin collector to report to. `MetricsConfig`'s nine
-  `*ExportsEnabled` flags select the metric sets passed to prometheus-utils' `SystemMetrics.initialize`
+  settings. `AdminConfig` and `MetricsConfig` each take an optional `host`, the bind address (`127.0.0.1` when
+  unset), and `filters`, Jakarta servlet `Filter`s that run in front of every endpoint, such as one that requires
+  authentication. `ZipkinConfig`'s required `hostname` names the Zipkin collector to report to, and its optional
+  `scheme` (`"http"` by default, or `"https"`) how. `MetricsConfig`'s nine `*ExportsEnabled` flags select the metric
+  sets passed to prometheus-utils' `SystemMetrics.initialize`
 
 ## Usage Examples
 
@@ -66,7 +76,8 @@ class MyService(configVals: MyConfig) :
       versionPath = "/version",
       healthCheckPath = "/healthcheck",
       threadDumpPath = "/threaddump",
-      host = "127.0.0.1",          // null (the default) binds every interface
+      host = "127.0.0.1",          // also the default; "0.0.0.0" binds every interface
+      filters = [BasicAuthFilter("admin", adminPassword)],   // see "Securing the Admin and Metrics Servers"
     ),
     metricsConfig = MetricsConfig(
       enabled = true,
@@ -81,6 +92,8 @@ class MyService(configVals: MyConfig) :
       bufferPoolExportsEnabled = true,    // these three default to false
       compilationExportsEnabled = true,
       nativeMemoryExportsEnabled = true,  // needs -XX:NativeMemoryTracking=summary (or detail)
+      host = "0.0.0.0",                   // a Prometheus server on another host scrapes it...
+      filters = [BasicAuthFilter("prometheus", scrapePassword, realm = "metrics")],   // ...with these credentials
     ),
     zipkinConfig = ZipkinConfig(
       enabled = true,
@@ -88,6 +101,7 @@ class MyService(configVals: MyConfig) :
       port = 9411,
       path = "api/v2/spans",
       serviceName = "my-service",
+      scheme = "http",              // the default; "https" sends spans over TLS
     ),
     versionBlock = { "1.2.3" },
   ) {
@@ -212,8 +226,11 @@ reporter.stopSync()   // flushes queued spans, then closes the reporter and send
 ```
 
 When a `GenericService` or `GenericKtorService` has Zipkin enabled, it builds this service itself and exposes it
-as `zipkinReporterService`, with the URL assembled as
-`http://{hostname}:{port}/{path}` (a leading slash on `path` does not produce a double slash).
+as `zipkinReporterService`, with the URL assembled as `{scheme}://{hostname}:{port}/{path}` (a leading slash on `path`
+does not produce a double slash). `ZipkinConfig.scheme` is `"http"` unless set to `"https"`, which sends the spans
+over TLS: use it for a collector that accepts only HTTPS, or one reached over a network you don't trust, since spans
+often carry URLs, SQL and user IDs. Either value is accepted in any case; any other value makes the init method throw
+`IllegalArgumentException`.
 
 ### Standalone Metrics Service
 
@@ -223,15 +240,25 @@ as `zipkinReporterService`, with the URL assembled as
 import com.pambrose.common.service.MetricsService
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 
-val metrics = MetricsService(port = 9090, path = "metrics", host = "127.0.0.1")
+// No host: binds 127.0.0.1, so only a Prometheus server on the same host can scrape it
+val metrics = MetricsService(port = 9090, path = "metrics")
 metrics.startSync()
 metrics.healthCheck.execute().isHealthy   // true while the Jetty server runs
 metrics.stopSync()
 
-// Serve a registry other than PrometheusRegistry.defaultRegistry
+// Serve a registry other than PrometheusRegistry.defaultRegistry, on every interface, to scrapes that authenticate
 val registry = PrometheusRegistry()
-val isolated = MetricsService(port = 9091, path = "metrics", registry = registry)
+val isolated =
+  MetricsService(
+    port = 9091,
+    path = "metrics",
+    host = "0.0.0.0",
+    registry = registry,
+    filters = [BasicAuthFilter("prometheus", scrapePassword, realm = "metrics")],
+  )
 ```
+
+`BasicAuthFilter` is the example in [Requiring Authentication](#requiring-authentication).
 
 A plain scrape gets the Prometheus text format (`Content-Type: text/plain; version=0.0.4`); a scrape sending
 `Accept: application/openmetrics-text; version=1.0.0` gets OpenMetrics.
@@ -274,21 +301,22 @@ A plain scrape gets the Prometheus text format (`Content-Type: text/plain; versi
   `addServlets(vararg servlets: Pair<String, HttpServlet>)`
 - Both silently ignore empty or blank paths, add a missing leading slash, and let a later servlet at the same
   path replace the earlier one — so `"ping"` and `"/ping"` name one endpoint
-- `class ServletService(port: Int, servletGroup: ServletGroup, host: String? = null, initBlock: ServletService.() -> Unit = {}) : GenericIdleService`
-- `class KtorServletService(port: Int, servletGroup: HttpServletGroup, initKtor: Application.() -> Unit = {}, host: String? = null, initBlock: KtorServletService.() -> Unit = {}) : GenericIdleService`
+- `class ServletService(port: Int, servletGroup: ServletGroup, host: String? = null, filters: List<Filter> = [], initBlock: ServletService.() -> Unit = {}) : GenericIdleService`
+- `class KtorServletService(port: Int, servletGroup: HttpServletGroup, initKtor: Application.() -> Unit = {}, host: String? = null, filters: List<Filter> = [], initBlock: KtorServletService.() -> Unit = {}) : GenericIdleService`
+- A `null` `host` binds `127.0.0.1`; `filters` are `jakarta.servlet.Filter`s run, in order, in front of the servlets
 
 ### Metrics and Tracing Services
 
-- `class MetricsService(port: Int, path: String, host: String? = null, registry: PrometheusRegistry = PrometheusRegistry.defaultRegistry, initBlock: MetricsService.() -> Unit = {}) : GenericIdleService` —
+- `class MetricsService(port: Int, path: String, host: String? = null, registry: PrometheusRegistry = PrometheusRegistry.defaultRegistry, filters: List<Filter> = [], initBlock: MetricsService.() -> Unit = {}) : GenericIdleService` —
   `val healthCheck: HealthCheck`
 - `class ZipkinReporterService(url: String, defaultServiceName: String = "unknown", initBlock: ZipkinReporterService.() -> Unit = {}) : GenericIdleService` —
   `val defaultServiceName: String`, `fun newTracing(serviceName: String = defaultServiceName): Tracing`
 
 ### Configuration
 
-- `data class AdminConfig(enabled: Boolean, port: Int, pingPath: String, versionPath: String, healthCheckPath: String, threadDumpPath: String, host: String? = null)`
-- `data class MetricsConfig(enabled: Boolean, port: Int, path: String, standardExportsEnabled: Boolean, memoryPoolsExportsEnabled: Boolean, garbageCollectorExportsEnabled: Boolean, threadExportsEnabled: Boolean, classLoadingExportsEnabled: Boolean, versionInfoExportsEnabled: Boolean, host: String? = null, bufferPoolExportsEnabled: Boolean = false, compilationExportsEnabled: Boolean = false, nativeMemoryExportsEnabled: Boolean = false)`
-- `data class ZipkinConfig(enabled: Boolean, hostname: String, port: Int, path: String, serviceName: String)`
+- `data class AdminConfig(enabled: Boolean, port: Int, pingPath: String, versionPath: String, healthCheckPath: String, threadDumpPath: String, host: String? = null, filters: List<Filter> = [])`
+- `data class MetricsConfig(enabled: Boolean, port: Int, path: String, standardExportsEnabled: Boolean, memoryPoolsExportsEnabled: Boolean, garbageCollectorExportsEnabled: Boolean, threadExportsEnabled: Boolean, classLoadingExportsEnabled: Boolean, versionInfoExportsEnabled: Boolean, host: String? = null, bufferPoolExportsEnabled: Boolean = false, compilationExportsEnabled: Boolean = false, nativeMemoryExportsEnabled: Boolean = false, filters: List<Filter> = [])`
+- `data class ZipkinConfig(enabled: Boolean, hostname: String, port: Int, path: String, serviceName: String, scheme: String = "http")`
 
 ## Dependencies
 
@@ -312,8 +340,8 @@ Also used, but as `implementation` details that consumers do not inherit:
 - Ktor server CIO (`ktor-server-cio`)
 - Zipkin OkHttp sender
 
-Jakarta `HttpServlet` and `Servlet` types appear in the servlet-group API, and Ktor's `Application` in
-`initKtorServletService`.
+Jakarta `HttpServlet` and `Servlet` types appear in the servlet-group API, Jakarta `Filter` in the configs' and
+services' `filters`, and Ktor's `Application` in `initKtorServletService`.
 
 ## Installation
 
@@ -389,7 +417,8 @@ copy of the service list, so a service added afterwards is not managed, is absen
   service's services healthy or stopped, and failures log at WARN or ERROR. Feature setup, such as which features
   are enabled or disabled and each service added, and the starting and stopping transitions log at DEBUG. A failure
   that every `/healthcheck` request would find again, a check that throws or a service not running, logs at WARN
-  when it appears or changes and at DEBUG while it persists.
+  when it appears or changes and at DEBUG while it persists. An admin or metrics server that binds every interface
+  logs a WARN each time it starts (see [Bind Address](#bind-address)).
 
 ## Zipkin Delivery on Shutdown
 
@@ -403,10 +432,110 @@ making shutdown any slower.
 throws does not prevent the reporter and the sender from closing, and the sender is closed even when closing the
 reporter fails.
 
+## Securing the Admin and Metrics Servers
+
+The admin server (`AdminConfig`, `ServletService`, `KtorServletService`) and the metrics server (`MetricsConfig`,
+`MetricsService`) are plain HTTP servers with **no authentication** unless a filter adds it. Anyone who can reach
+their ports can read:
+
+| Endpoint | What it reveals |
+|----------|-----------------|
+| `/threaddump` | The name, state and full stack trace of every JVM thread: the classes and libraries in use, and what each request in flight is doing |
+| `/healthcheck` | The name of every health check, whether it passes, and its message and details (a failing check's exception is redacted; see [The Health Check Endpoint](#the-health-check-endpoint)) |
+| `/version` | The application version that `versionBlock` returns, which helps match the service to known vulnerabilities |
+| `/ping` | That the service is up |
+| servlets added in the servlet block | Whatever they serve |
+| `/metrics` | Every metric in the registry: memory, threads, garbage collection and class loading, plus application metrics and their labels, which can hold paths, user or tenant IDs |
+
+### Bind Address
+
+Since 6.0.0, a server whose `host` is `null` (the default on `AdminConfig`, `MetricsConfig` and the three services)
+binds `127.0.0.1`, so only clients on the same host can connect. Before 6.0.0 it bound every interface. To accept
+connections from other hosts, set `host` to `"0.0.0.0"` (every IPv4 interface, and on most systems IPv6 too) or
+`"::"`, or to the address of one interface. In a container, a Prometheus server or load balancer outside the
+container needs one of these. A server that binds a wildcard address logs a WARN each time it starts, naming the
+address and port and whether it has filters; raise that logger's level (the service's class, such as
+`com.pambrose.common.service.MetricsService`) to silence it.
+
+### Requiring Authentication
+
+`AdminConfig.filters` and `MetricsConfig.filters` take `jakarta.servlet.Filter`s, and the three services a `filters`
+constructor parameter. Every request passes through them, in list order, before it reaches an endpoint: the built-in
+ones, the servlets the servlet block adds, and on Jetty a path no servlet serves. A filter answers a request itself by
+not calling `chain.doFilter`, for example with a `401`. The admin and metrics servers' filters are set independently,
+so they can take different credentials. Each server initializes its filters once when it starts, and destroys them
+once when it stops; a filter that fails to initialize fails the start. A filter that throws gets a `500` that reveals
+nothing about the exception.
+
+On the Ktor admin server, the filters wrap each servlet in the group, so they see only requests for a servlet's
+path: a request for any other path gets Ktor's `404` without passing through them, and a route that `initKtor` adds
+is not guarded by them.
+
+A Basic-authentication filter (the tests run this example against every server):
+
+```kotlin
+import jakarta.servlet.Filter
+import jakarta.servlet.FilterChain
+import jakarta.servlet.ServletRequest
+import jakarta.servlet.ServletResponse
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import java.security.MessageDigest
+import java.util.Base64
+
+class BasicAuthFilter(
+  username: String,
+  password: String,
+  private val realm: String = "admin",
+) : Filter {
+  private val expected = sha256("Basic " + Base64.getEncoder().encodeToString("$username:$password".toByteArray()))
+
+  override fun doFilter(
+    request: ServletRequest,
+    response: ServletResponse,
+    chain: FilterChain,
+  ) {
+    val credentials = (request as HttpServletRequest).getHeader("Authorization").orEmpty()
+    // Comparing fixed-length digests with MessageDigest.isEqual takes the same time whatever the header holds, so
+    // response times reveal nothing about the expected value, not even its length.
+    if (MessageDigest.isEqual(sha256(credentials), expected)) {
+      chain.doFilter(request, response)
+    } else {
+      (response as HttpServletResponse).run {
+        setHeader("WWW-Authenticate", """Basic realm="$realm", charset="UTF-8"""")
+        sendError(HttpServletResponse.SC_UNAUTHORIZED)
+      }
+    }
+  }
+
+  private fun sha256(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+}
+```
+
+Install it through the configs, as in [A Jetty-hosted Service](#a-jetty-hosted-service), or a service's `filters`
+parameter, as in [Standalone Metrics Service](#standalone-metrics-service), and give Prometheus the credentials:
+
+```yaml
+scrape_configs:
+  - job_name: my-service
+    basic_auth:
+      username: prometheus
+      password_file: /etc/prometheus/my-service-password
+    static_configs:
+      - targets: ["my-service:9090"]
+```
+
+These servers speak only HTTP, and Basic authentication sends the credentials with every request, merely
+Base64-encoded. Across a network you don't trust, put a TLS-terminating proxy in front of the ports, or keep them on
+a private network, rather than relying on the filter alone.
+
+`Filter` comes from the Jakarta Servlet API, which reaches your compile classpath through jetty-utils' Jetty servlet
+dependency.
+
 ## Bind Addresses and Paths
 
-- A `null` `host` (the default on `AdminConfig`, `MetricsConfig`, and the services) binds every interface; set it
-  to `"127.0.0.1"` to accept only local connections.
+- A `null` `host` (the default on `AdminConfig`, `MetricsConfig`, and the services) binds `127.0.0.1`; set it to
+  `"0.0.0.0"` to accept connections on every interface. See [Bind Address](#bind-address).
 - Admin and metrics paths may be written with or without a leading slash — `"ping"` and `"/ping"` reach the same
   endpoint.
 - A blank admin path disables that endpoint on both variants; it is never served at `/`.
@@ -416,7 +545,8 @@ reporter fails.
 
 ## The Health Check Endpoint
 
-The admin health check endpoint (`AdminConfig.healthCheckPath`) is served without authentication, so on both variants
+The admin health check endpoint (`AdminConfig.healthCheckPath`) is served without authentication unless a filter
+adds it, so on both variants
 it reports a check that fails with an exception — one that throws, or returns a result built with
 `Result.unhealthy(e)` or `ResultBuilder.unhealthy(e)` — as unhealthy with the message `check failed` and no `error`
 object. Dropwizard's `HealthCheckServlet` would otherwise send the exception's class, message, every stack frame and

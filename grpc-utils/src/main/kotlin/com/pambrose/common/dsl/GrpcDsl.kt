@@ -17,7 +17,6 @@
 package com.pambrose.common.dsl
 
 import com.pambrose.common.delegate.AtomicDelegates.singleSetReference
-import com.pambrose.common.util.isNotNull
 import com.pambrose.common.util.toDoubleQuoted
 import com.pambrose.common.utils.TlsContext
 import com.pambrose.common.utils.TlsContext.Companion.PLAINTEXT_CONTEXT
@@ -32,6 +31,7 @@ import io.grpc.inprocess.InProcessServerBuilder
 import io.grpc.netty.NettyChannelBuilder
 import io.grpc.netty.NettyServerBuilder
 import io.grpc.stub.StreamObserver
+import io.netty.util.NetUtil
 import java.net.InetSocketAddress
 
 /**
@@ -42,12 +42,18 @@ import java.net.InetSocketAddress
 object GrpcDsl {
   private val logger = KotlinLogging.logger {}
   private const val MAX_PORT = 65535
+  private const val UNENCRYPTED_TRAFFIC = "RPCs and their metadata, credentials included, cross the network unencrypted"
 
   /**
    * Builds a [ManagedChannel] using either a Netty transport or an in-process transport.
    *
    * When [inProcessServerName] is non-empty, an in-process channel is created, ignoring [hostName], [port]
    * and [tlsContext]. The retry and authority options apply to both transports.
+   *
+   * A Netty channel uses TLS unless [tlsContext] says otherwise. Without a [tlsContext] (`null`), it verifies the
+   * server against the JVM default trust store, as grpc-java's own `NettyChannelBuilder` does; before 6.0.0 it
+   * defaulted to plaintext. A plaintext channel to a host other than `localhost` or a loopback IP address logs a
+   * WARN, since its RPCs and metadata, credentials included, cross the network unencrypted.
    *
    * @param hostName the target server hostname (Netty transport only)
    * @param port the target server port (Netty transport only)
@@ -58,7 +64,11 @@ object GrpcDsl {
    *   `defaultServiceConfig(...)`; this flag alone does not add one.
    * @param maxRetryAttempts the maximum number of retry attempts per RPC; a negative value leaves grpc's own
    *   default in place
-   * @param tlsContext the TLS configuration for the channel; defaults to [PLAINTEXT_CONTEXT]
+   * @param tlsContext the TLS configuration for a Netty channel. Omitted or `null`, the channel uses TLS and trusts
+   *   the servers the JVM default trust store trusts. Pass a context from
+   *   [TlsUtils.buildClientTlsContext][com.pambrose.common.utils.TlsUtils.buildClientTlsContext] to trust a
+   *   private CA or present a client certificate, or [PLAINTEXT_CONTEXT] (or any [TlsContext] without an
+   *   `sslContext`) for a plaintext channel
    * @param overrideAuthority overrides the authority used for TLS hostname verification
    * @param inProcessServerName if non-empty, creates an in-process channel with this name
    * @param block a configuration block applied to the channel builder before building
@@ -71,7 +81,7 @@ object GrpcDsl {
     port: Int = -1,
     enableRetry: Boolean = true,
     maxRetryAttempts: Int = 5,
-    tlsContext: TlsContext = PLAINTEXT_CONTEXT,
+    tlsContext: TlsContext? = null,
     overrideAuthority: String = "",
     inProcessServerName: String = "",
     block: ManagedChannelBuilder<*>.() -> Unit,
@@ -123,21 +133,47 @@ object GrpcDsl {
   private fun createNettyChannel(
     hostName: String,
     port: Int,
-    tlsContext: TlsContext,
+    tlsContext: TlsContext?,
   ): NettyChannelBuilder {
     require(hostName.isNotBlank()) {
       "hostName is required for a Netty channel; set inProcessServerName for an in-process one"
     }
     require(port in 0..MAX_PORT) { "port must be in 0..$MAX_PORT for a Netty channel, but was $port" }
-    logger.info { "Creating connection for gRPC server at $hostName:$port using ${tlsContext.desc()}" }
+    val security = tlsContext?.desc() ?: "TLS with the JVM default trust store"
+    logger.info { "Creating connection for gRPC server at $hostName:$port using $security" }
+    val sslContext = tlsContext?.sslContext
     return NettyChannelBuilder
       .forAddress(hostName, port)
       .also { builder ->
-        if (tlsContext.sslContext.isNotNull())
-          builder.sslContext(tlsContext.sslContext)
-        else
-          builder.usePlaintext()
+        when {
+          // With no SslContext set, grpc builds its own from GrpcSslContexts.forClient(), which verifies the server
+          // against the JVM default trust store, as an unconfigured NettyChannelBuilder does.
+          tlsContext == null -> {
+            builder.useTransportSecurity()
+          }
+
+          sslContext != null -> {
+            builder.sslContext(sslContext)
+          }
+
+          else -> {
+            builder.usePlaintext()
+            if (!isLoopbackHost(hostName))
+              logger.warn {
+                "gRPC channel to $hostName:$port uses plaintext: $UNENCRYPTED_TRAFFIC. Omit tlsContext to use TLS " +
+                  "with the JVM default trust store, or pass one from TlsUtils.buildClientTlsContext()"
+              }
+          }
+        }
       }
+  }
+
+  // Decided without a DNS lookup, so only localhost and loopback IP literals count as loopback: a name that resolves
+  // to a loopback address still gets the plaintext warning.
+  private fun isLoopbackHost(hostName: String): Boolean {
+    val host = hostName.trim()
+    return host.equals("localhost", ignoreCase = true) ||
+      NetUtil.createInetAddressFromIpAddressString(host)?.isLoopbackAddress == true
   }
 
   /**
@@ -146,8 +182,13 @@ object GrpcDsl {
    * When [inProcessServerName] is non-empty, an in-process server is created (ignoring port, TLS and bind
    * address). Otherwise a Netty server is created listening on [port], at [bindAddress] or on every interface.
    *
+   * A Netty server is plaintext unless [tlsContext] carries a certificate, since there is none to default to. A
+   * plaintext server that listens on every interface, or on a [bindAddress] that is not a loopback address, logs
+   * a WARN, since its RPCs and metadata, credentials included, cross the network unencrypted.
+   *
    * @param port the port to listen on (Netty transport only); `0` lets the OS choose one
-   * @param tlsContext the TLS configuration for the server; defaults to [PLAINTEXT_CONTEXT]
+   * @param tlsContext the TLS configuration for the server; defaults to [PLAINTEXT_CONTEXT]. Pass a context from
+   *   [TlsUtils.buildServerTlsContext][com.pambrose.common.utils.TlsUtils.buildServerTlsContext] to serve TLS
    * @param inProcessServerName if non-empty, creates an in-process server with this name
    * @param bindAddress the address to listen on, such as `"127.0.0.1"` (Netty transport only); `null`, the
    *   default, listens on every interface. Surrounding whitespace is trimmed, and a host name is resolved when
@@ -198,16 +239,23 @@ object GrpcDsl {
     require(host == null || host.isNotEmpty()) {
       "bindAddress must not be blank; omit it or pass null to listen on every interface"
     }
+    val address = host?.let { InetSocketAddress(it, port).checkedBindAddress() }
     val nettyBuilder =
-      if (host == null)
+      if (address == null)
         NettyServerBuilder.forPort(port)
       else
-        NettyServerBuilder.forAddress(InetSocketAddress(host, port).checkedBindAddress())
+        NettyServerBuilder.forAddress(address)
     val where = if (host == null) "port $port" else "$host:$port"
     logger.info { "Listening for gRPC traffic on $where using ${tlsContext.desc()}" }
+    val sslContext = tlsContext.sslContext
+    if (sslContext == null && address?.address?.isLoopbackAddress != true)
+      logger.warn {
+        "gRPC server on $where accepts plaintext connections from other hosts: $UNENCRYPTED_TRAFFIC. Pass a " +
+          "tlsContext from TlsUtils.buildServerTlsContext(), or a loopback bindAddress"
+      }
     return nettyBuilder.also { builder ->
-      if (tlsContext.sslContext.isNotNull())
-        builder.sslContext(tlsContext.sslContext)
+      if (sslContext != null)
+        builder.sslContext(sslContext)
     }
   }
 

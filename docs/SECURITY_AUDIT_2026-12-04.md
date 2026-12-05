@@ -82,63 +82,63 @@ coordinates, 993 graph packages: 0 affected). No secrets are committed.
 
 ### core-utils
 - [x] **SA-001** `MEDIUM` · A05/A10 — `toPattern` / `asRegex()` glob conversion allows catastrophic backtracking (ReDoS) on user-supplied wildcards ([details](#sa-001)) — fixed in #257
-- [ ] **SA-002** `LOW` · A01/A10 — `UrlSource` follows cross-host redirects, has no overall deadline and reads unbounded bodies ([details](#sa-002))
-- [ ] **SA-003** `LOW` · A09 — README says `maskUrlCredentials()` makes connection strings safe to log; JDBC query/semicolon/Oracle forms pass through unmasked ([details](#sa-003))
-- [ ] **SA-004** `INFO` · A04 — Hash, random and `obfuscate()` helpers are documented in ways that invite security use they are not fit for ([details](#sa-004))
+- [x] **SA-002** `LOW` · A01/A10 — `UrlSource` follows cross-host redirects, has no overall deadline and reads unbounded bodies ([details](#sa-002)) — fixed in #258
+- [x] **SA-003** `LOW` · A09 — README says `maskUrlCredentials()` makes connection strings safe to log; JDBC query/semicolon/Oracle forms pass through unmasked ([details](#sa-003)) — fixed in #258
+- [x] **SA-004** `INFO` · A04 — Hash, random and `obfuscate()` helpers are documented in ways that invite security use they are not fit for ([details](#sa-004)) — fixed in #258
 
 ### json-utils
 - [x] **SA-005** `LOW` · A09 — Parse and accessor error messages repeat raw payload content (secrets, line breaks) despite the stated no-content rule ([details](#sa-005)) — fixed in #257
 
 ### ktor-server-utils
 - [x] **SA-006** `LOW` · A02/A10 — `Route.servlet` lets servlet exceptions reach Ktor's default 500, whose body is the exception message; also reaches service-utils' `KtorServletService` (follows R3-015) ([details](#sa-006)) — fixed in #257
-- [ ] **SA-007** `LOW` · A01 — `HerokuHttpsRedirect` without `host` redirects to `X-Forwarded-Host` / `Forwarded` when those plugins are installed, and the docs say Heroku's router makes the fallback safe (follows R3-011) ([details](#sa-007))
-- [ ] **SA-008** `INFO` · A05 — README `/whoami` example reflects the client-controlled host into a `text/html` response ([details](#sa-008))
-- [ ] **SA-009** `INFO` · A09 — `HerokuHttpsRedirect` logs full request targets (query strings with tokens) at DEBUG/TRACE ([details](#sa-009))
+- [x] **SA-007** `LOW` · A01 — `HerokuHttpsRedirect` without `host` redirects to `X-Forwarded-Host` / `Forwarded` when those plugins are installed, and the docs say Heroku's router makes the fallback safe (follows R3-011) ([details](#sa-007)) — fixed in #258
+- [x] **SA-008** `INFO` · A05 — README `/whoami` example reflects the client-controlled host into a `text/html` response ([details](#sa-008)) — fixed in #258
+- [x] **SA-009** `INFO` · A09 — `HerokuHttpsRedirect` logs full request targets (query strings with tokens) at DEBUG/TRACE ([details](#sa-009)) — fixed in #258
 
 ### service-utils (and prometheus-utils)
 - [x] **SA-010** `MEDIUM` · A02/A10 — `/healthcheck` returns failing checks' exception type, message, stack trace and causes to unauthenticated clients (follows R3-015) ([details](#sa-010)) — fixed in #257
-- [ ] **SA-011** `LOW` · A01/A02 — Admin and metrics servers bind every interface by default, are unauthenticated, offer no way to add auth, and the docs don't warn (follows CR-053) ([details](#sa-011))
+- [x] **SA-011** `LOW` · A01/A02 — Admin and metrics servers bind every interface by default, are unauthenticated, offer no way to add auth, and the docs don't warn (follows CR-053) ([details](#sa-011)) — fixed in #258
 - [x] **SA-012** `LOW` · A09 — `ZipkinReporterService.toString` logs the full collector URL, query-string tokens included, at INFO on start and stop ([details](#sa-012)) — fixed in #257
-- [ ] **SA-013** `LOW` · A04 — `ZipkinConfig` hard-codes `http://`, so spans from a `GenericService` cannot be sent over TLS ([details](#sa-013))
+- [x] **SA-013** `LOW` · A04 — `ZipkinConfig` hard-codes `http://`, so spans from a `GenericService` cannot be sent over TLS ([details](#sa-013)) — fixed in #258
 - [x] **SA-014** `LOW` · A09/A10 — Each unauthenticated `/healthcheck` (and each `/metrics` scrape with a throwing sampler) adds a WARN line while unhealthy ([details](#sa-014)) — fixed in #257
 
 ### guava-utils
-- [ ] **SA-015** `INFO` · A10 — `ByteArray.unzip(maxBytes)` does not apply the limit to input that is not gzipped ([details](#sa-015))
+- [x] **SA-015** `INFO` · A10 — `ByteArray.unzip(maxBytes)` does not apply the limit to input that is not gzipped ([details](#sa-015)) — fixed in #258
 
 ### script-utils (common / java / kotlin / python)
-- [ ] **SA-016** `LOW` · A06 — Each `JavaScript` evaluation leaves one file descriptor per classpath jar open until GC (java-scriptengine never closes its file manager) ([details](#sa-016))
-- [ ] **SA-017** `LOW` · A06/A10 — A running evaluation cannot be timed out or cancelled, so a runaway script holds its pool slot forever ([details](#sa-017))
-- [ ] **SA-018** `INFO` · A01 — Pool resets clear bindings only; Jython interpreter and JVM-global state carry over, yet the READMEs promise "full isolation" ([details](#sa-018))
-- [ ] **SA-019** `INFO` · A05 — Evaluators have no data channel, the README's deny-list guard example models text filtering as a restriction, and the Kotlin README lacks a Security section ([details](#sa-019))
-- [ ] **SA-020** `INFO` · A10 — An instance whose reset threw is returned to the pool ([details](#sa-020))
-- [ ] **SA-021** `INFO` · A08 — Upstream: Kotlin's default JSR-223 factory unpacks fat-jar classpaths into a racy temp directory *(PLAUSIBLE)* ([details](#sa-021))
+- [x] **SA-016** `LOW` · A06 — Each `JavaScript` evaluation leaves one file descriptor per classpath jar open until GC (java-scriptengine never closes its file manager) ([details](#sa-016)) — fixed in #258
+- [x] **SA-017** `LOW` · A06/A10 — A running evaluation cannot be timed out or cancelled, so a runaway script holds its pool slot forever ([details](#sa-017)) — fixed in #258
+- [x] **SA-018** `INFO` · A01 — Pool resets clear bindings only; Jython interpreter and JVM-global state carry over, yet the READMEs promise "full isolation" ([details](#sa-018)) — fixed in #258
+- [x] **SA-019** `INFO` · A05 — Evaluators have no data channel, the README's deny-list guard example models text filtering as a restriction, and the Kotlin README lacks a Security section ([details](#sa-019)) — fixed in #258
+- [x] **SA-020** `INFO` · A10 — An instance whose reset threw is returned to the pool ([details](#sa-020)) — fixed in #258
+- [x] **SA-021** `INFO` · A08 — Upstream: Kotlin's default JSR-223 factory unpacks fat-jar classpaths into a racy temp directory *(PLAUSIBLE)* ([details](#sa-021)) — documented in #258; not yet reported upstream
 
 ### email-utils
-- [ ] **SA-022** `LOW` · A08 — README's main webhook examples act on unverified payloads, and its ContentNegotiation route makes verification impossible ([details](#sa-022))
-- [ ] **SA-023** `INFO` · A08 — README omits webhook replay de-duplication (`svix-id`) and validating `Parameters.getEmail` input ([details](#sa-023))
+- [x] **SA-022** `LOW` · A08 — README's main webhook examples act on unverified payloads, and its ContentNegotiation route makes verification impossible ([details](#sa-022)) — fixed in #258
+- [x] **SA-023** `INFO` · A08 — README omits webhook replay de-duplication (`svix-id`) and validating `Parameters.getEmail` input ([details](#sa-023)) — fixed in #258
 
 ### recaptcha-utils
-- [ ] **SA-024** `LOW` · A06/A07 — Verification discards `hostname` (and v3 `score`/`action`), and the API offers no way to check them ([details](#sa-024))
-- [ ] **SA-025** `INFO` · A10 — README says the enabled-but-misconfigured (fail-open) warning appears "at startup"; it appears only on first use ([details](#sa-025))
+- [x] **SA-024** `LOW` · A06/A07 — Verification discards `hostname` (and v3 `score`/`action`), and the API offers no way to check them ([details](#sa-024)) — fixed in #258
+- [x] **SA-025** `INFO` · A10 — README says the enabled-but-misconfigured (fail-open) warning appears "at startup"; it appears only on first use ([details](#sa-025)) — fixed in #258
 
 ### redis-utils
 - [x] **SA-026** `LOW` · A09 — An unescaped `#` or `?` in a password with an all-digit prefix passes validation, dials the wrong host and logs the password prefix (follows R3-051) ([details](#sa-026)) — fixed in #257
-- [ ] **SA-027** `INFO` · A05 — `scanKeys` patterns built from request data allow glob injection, with no escaping helper or warning ([details](#sa-027))
+- [x] **SA-027** `INFO` · A05 — `scanKeys` patterns built from request data allow glob injection, with no escaping helper or warning ([details](#sa-027)) — fixed in #258
 
 ### exposed-utils
-- [ ] **SA-028** `INFO` · A05 — `CustomExpr` / `dateTimeExpr` / `customDateTimeConstant` KDoc says "raw SQL" without an injection warning ([details](#sa-028))
+- [x] **SA-028** `INFO` · A05 — `CustomExpr` / `dateTimeExpr` / `customDateTimeConstant` KDoc says "raw SQL" without an injection warning ([details](#sa-028)) — fixed in #258
 
 ### grpc-utils
-- [ ] **SA-029** `LOW` · A02/A04 — `GrpcDsl.channel` and `server` default to plaintext, reversing grpc-java's TLS default, and the README has no security section (follows CR-119) ([details](#sa-029))
+- [x] **SA-029** `LOW` · A02/A04 — `GrpcDsl.channel` and `server` default to plaintext, reversing grpc-java's TLS default, and the README has no security section (follows CR-119) ([details](#sa-029)) — fixed in #258
 
 ### Build, CI & release
 - [x] **SA-030** `LOW` · A03 — `yarnResolutions` pins `minimatch` 11.0.9, inside GHSA-3924-r96c-gp9w (JS/wasm test toolchain only) ([details](#sa-030)) — fixed in #257
-- [ ] **SA-031** `LOW` · A08 — Publishing secrets exported to `./gradlew` can persist in long-lived Gradle/Kotlin daemon environments; `*.hprof` is not git-ignored ([details](#sa-031))
-- [ ] **SA-032** `LOW` · A03 — Known-vulnerable dependencies block neither a merge nor `make release` ([details](#sa-032))
-- [ ] **SA-033** `LOW` · A08 — `make release` does not re-check HEAD and a clean tree before publishing and tagging *(PLAUSIBLE)* ([details](#sa-033))
-- [ ] **SA-034** `INFO` · A02 — Repository settings: write-default workflow token, Actions may approve PRs, no tag ruleset, stale secret, no private vulnerability reporting ([details](#sa-034))
-- [ ] **SA-035** `INFO` · A08 — `CODECOV_TOKEN` is present in the job that runs the build ([details](#sa-035))
-- [ ] **SA-036** `INFO` · A03 — No Gradle dependency verification metadata, unfiltered plugin portal, unpinned toolchain download checksums, no release provenance ([details](#sa-036))
+- [x] **SA-031** `LOW` · A08 — Publishing secrets exported to `./gradlew` can persist in long-lived Gradle/Kotlin daemon environments; `*.hprof` is not git-ignored ([details](#sa-031)) — fixed in #258
+- [x] **SA-032** `LOW` · A03 — Known-vulnerable dependencies block neither a merge nor `make release` ([details](#sa-032)) — fixed in #258 (release gate); `review` becomes a required check after the merge
+- [x] **SA-033** `LOW` · A08 — `make release` does not re-check HEAD and a clean tree before publishing and tagging *(PLAUSIBLE)* ([details](#sa-033)) — fixed in #258
+- [x] **SA-034** `INFO` · A02 — Repository settings: write-default workflow token, Actions may approve PRs, no tag ruleset, stale secret, no private vulnerability reporting ([details](#sa-034)) — fixed in #258 (SECURITY.md); the settings are applied after the merge
+- [x] **SA-035** `INFO` · A08 — `CODECOV_TOKEN` is present in the job that runs the build ([details](#sa-035)) — fixed in #258
+- [x] **SA-036** `INFO` · A03 — No Gradle dependency verification metadata, unfiltered plugin portal, unpinned toolchain download checksums, no release provenance ([details](#sa-036)) — fixed in #258
 
 ---
 

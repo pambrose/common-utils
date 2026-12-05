@@ -17,6 +17,8 @@ dependencies {
     // ListAppender, to assert what a failed servlet call logs.
     testImplementation(libs.logback.classic)
     testImplementation(libs.ktor.server.cio)
+    // XForwardedHeaders and ForwardedHeaders, which rewrite the request host HerokuHttpsRedirect falls back to.
+    testImplementation(libs.ktor.server.forwarded.header)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.mockk)
 }
