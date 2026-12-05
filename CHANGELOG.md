@@ -2,6 +2,74 @@
 
 All notable changes to Common Utils are documented in this file.
 
+## [Unreleased]
+
+### Security
+
+Phase 1 of the [OWASP security audit of 2026-12-04](docs/SECURITY_AUDIT_2026-12-04.md). No public API changes.
+
+- service-utils' admin `/healthcheck`, on `GenericService` and `GenericKtorService`, no longer sends a failing check's
+  exception to clients (SA-010). Dropwizard's servlet wrote the exception's class, message, every stack frame and
+  each cause, so a check that threw, for example, an `SQLException` naming a JDBC URL with its password served that
+  text to anyone who could reach the unauthenticated port. A check that fails with an exception (thrown, or returned
+  with `Result.unhealthy(e)`) is now reported as `"message": "check failed"` with no `error` object; its own details,
+  duration and timestamp are kept, and results without an exception are unchanged. The exception is logged with its
+  stack trace by `com.pambrose.common.service.RedactingHealthCheckRegistry`: at WARN when the failure first appears
+  or changes, at DEBUG while it repeats, and at INFO when the check recovers. To get Dropwizard's full output back,
+  register `HealthCheckServlet(healthCheckRegistry)` at the health check path in `servletInit` (see the service-utils
+  README).
+- ktor-server-utils' `Route.servlet` answers a servlet that throws, or that sets a header name or value HTTP does not
+  allow (a CR or LF in a `sendRedirect` location, for example), with a `500` and an empty body (SA-006). Ktor's
+  default handler sent the exception's message, or the invalid value, as the body. This also covers service-utils'
+  Ktor admin server (`KtorServletService`). The failure is logged at ERROR, an invalid header by name only, and the
+  warning for a content type that does not parse no longer quotes the value either.
+- core-utils' `toPattern` and `asRegex()` no longer backtrack catastrophically on a hostile glob (SA-001). Writing
+  `.*` for each `*` let the 9-character glob `********b` hold a thread for seconds against 50 characters, about 8
+  times longer for each further `*`, and the JDK's regex engine cannot be interrupted. Each segment between two `*`s
+  is now matched once, where it first occurs, so matching takes `O(n * m)` steps on every platform: the same glob now
+  fails against 100,000 characters in milliseconds. The same strings match as before.
+- json-utils' `parseJson` and `reformatJson` errors no longer quote the input (SA-005). kotlinx.serialization's
+  default `exceptionsWithDebugInfo` put up to the whole payload, passwords included, in every parse error. The
+  library's own messages (the typed accessors', a missing key's, an unquoted token's) now quote at most 20 characters
+  of a key or value, with control and line-separator characters escaped, so a crafted key can no longer forge a log
+  line.
+- service-utils' `ZipkinReporterService.toString()`, which the service logs at INFO when it starts and stops, shows
+  only the collector URL's scheme, host, port and path (SA-012). A key in its query string was logged in full.
+- redis-utils rejects a URL with an `@` in its query or fragment (SA-026). An unescaped `?` or `#` in a password whose
+  start is a number made `java.net.URI` read the user name as the host and that start as the port, so the URL passed
+  validation and the connection failure logged both.
+- The JS test toolchain's `minimatch` pin moves from 11.0.9 to 11.0.10, clearing GHSA-3924-r96c-gp9w (low, a
+  proto-key cache bypass) (SA-030). Build only.
+
+### Changed
+
+- service-utils: monitoring that read `error` or the exception's message from `/healthcheck` now has to read the log,
+  or re-register Dropwizard's servlet as above. Status codes are unchanged.
+- service-utils: the `all_services_healthy` check logs its `Incorrect state - …` lines at WARN only when the set of
+  services not running changes, and at DEBUG otherwise, so polling `/healthcheck` cannot fill the log (SA-014).
+- prometheus-utils: a `SamplerGaugeCollector` whose sampler keeps throwing logs the WARN with its stack trace once per
+  run of failures, and again only when the failure changes, then DEBUG while it repeats and INFO when it recovers,
+  rather than on every scrape (SA-014).
+- ktor-server-utils: since `Route.servlet` answers servlet failures itself, a `StatusPages` exception handler no
+  longer sees them (a status handler for `500` still runs). They are logged by `com.pambrose.common.servlet` rather
+  than Ktor's application logger, at ERROR, a servlet's `IOException` included, which Ktor logged at DEBUG. A
+  `CancellationException` the servlet throws while its call is active gets the same bare `500`; one from the call's
+  own cancellation still propagates.
+- core-utils: `toPattern`'s text changes whenever a segment sits between two `*`s, and a run of `*`s is written once
+  (`"**"` becomes `^.*$`). On the JVM, Native and Wasm the segment is an atomic group (`"*a?b*"` becomes
+  `^(?>.*?a.b).*$`), which adds no capturing group. JavaScript's `RegExp` has no atomic groups, so on Kotlin/JS it is
+  a lookahead and a back reference (`^(?=(.*?a.b))\1.*$`), and the `Regex` gains one capturing group per such segment.
+- json-utils: a `parseJson` error's `JsonDecodingException.input` is `null`, and the unquoted-token message quotes the
+  token in double quotes. `JsonDefaults.json` keeps kotlinx's default, so a consumer decoding with it still gets the
+  input in its errors.
+- redis-utils: a malformed URL that got the port or protocol message may now get the new one instead.
+
+### Build & tooling
+
+- core-utils has its first `jsMain`, `wasmJsMain` and `nativeMain` source sets, holding the `actual`s of an internal
+  flag that says whether the platform's regex engine has atomic groups.
+- ktor-server-utils and prometheus-utils use logback-classic in their tests, to assert what is logged.
+
 ## [5.5.0] - 2026-12-02
 
 ### Security
