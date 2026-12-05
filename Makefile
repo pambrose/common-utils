@@ -72,6 +72,30 @@ MAVEN_CENTRAL_ENV = \
 	$(call export_secret,ORG_GRADLE_PROJECT_mavenCentralUsername,$(call keychain,maven-central,maven-central-username),keychain entry 'maven-central-username' (account 'maven-central')) \
 	$(call export_secret,ORG_GRADLE_PROJECT_mavenCentralPassword,$(call keychain,maven-central,maven-central-password),keychain entry 'maven-central-password' (account 'maven-central'))
 
+# The Gradle options of the publish runs, which GPG_ENV and MAVEN_CENTRAL_ENV export the secrets to, so that no process
+# holding them outlives the build. --no-daemon runs it in a single-use daemon that exits with it: a daemon would keep
+# them in its environment for up to 3 idle hours, and a running one from an earlier build is never handed them. The in-process
+# strategy compiles Kotlin in that process, since a Kotlin daemon started from it would inherit them and outlive it.
+# --no-configuration-cache keeps whatever the configuration reads from them out of .gradle/configuration-cache. The
+# single-use daemon's working directory is this checkout, so it runs with gradle.properties' JVM arguments and heap dumps
+# turned off: an OutOfMemoryError would otherwise write its heap, the secrets included, into a .hprof file here.
+PUBLISH_JVMARGS := $(shell sed -n 's/^org\.gradle\.jvmargs=//p' gradle.properties) -XX:-HeapDumpOnOutOfMemoryError
+PUBLISH_GRADLE_OPTS := --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=in-process \
+	"-Dorg.gradle.jvmargs=$(PUBLISH_JVMARGS)"
+
+# The commit a release publishes and tags: HEAD when make starts. make release passes it to each of its steps, so
+# release-check verifies this commit, and publish-maven-central and release-tag act only while HEAD is still this commit
+# and the working tree is clean, however long make tests and the confirmation took. Run on their own, they check that
+# against HEAD as it was when they started; pass RELEASE_SHA=<full sha> to name the commit instead.
+RELEASE_SHA := $(shell git rev-parse -q --verify HEAD 2>/dev/null)
+
+# Shell text that fails, ending its error with $(1), unless HEAD is RELEASE_SHA and the working tree is clean.
+check_release_commit = \
+	head=$$(git rev-parse HEAD) && [ -n "$(RELEASE_SHA)" ] && [ "$$head" = "$(RELEASE_SHA)" ] \
+		|| { echo "ERROR: HEAD is $$head, not $(RELEASE_SHA), the commit being released; $(1)" >&2; exit 1; }; \
+	[ -z "$$(git status --porcelain)" ] \
+		|| { echo "ERROR: the working tree is not clean; $(1)" >&2; exit 1; };
+
 default: help
 
 help:  ## Show this help (list of targets)
@@ -210,27 +234,34 @@ publish-local-snapshot: _require-version ## Install a -SNAPSHOT build to local M
 	./gradlew -PoverrideVersion=$(VERSION)-SNAPSHOT publishToMavenLocal
 
 publish-snapshot: _require-version _check-gpg-env _check-maven-central-env ## Publish a -SNAPSHOT to Maven Central
-	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) ./gradlew -PoverrideVersion=$(VERSION)-SNAPSHOT publishToMavenCentral
+	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) ./gradlew $(PUBLISH_GRADLE_OPTS) -PoverrideVersion=$(VERSION)-SNAPSHOT publishToMavenCentral
 
+# Publishes only while HEAD is RELEASE_SHA and the working tree is clean (see RELEASE_SHA).
 publish-maven-central: _require-version _check-gpg-env _check-maven-central-env ## Publish and release to Maven Central
-	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) ./gradlew publishAndReleaseToMavenCentral
+	$(call check_release_commit,nothing was published) \
+	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) ./gradlew $(PUBLISH_GRADLE_OPTS) publishAndReleaseToMavenCentral
 
 # Publishes nothing: it fails unless this checkout is fit to publish VERSION. The local checks run first, then the
-# network ones (the tag on GitHub, GitHub's CI checks for HEAD, Maven Central). A bumped file also fails if it still has
-# the previous release's version (the CHANGELOG section below VERSION's) in a coordinate, a Maven <version> or
-# llms.txt's Version line, and RELEASE_NOTES.md's VERSION section must link the diff from that version. A tag VERSION
-# may already exist, here or on GitHub (creating the GitHub release first makes one), but only on HEAD. And every CI
-# check passing isn't enough, since with [skip ci] or a disabled workflow a lone third-party check can be the whole
-# list: each RELEASE_REQUIRED_JOBS job must also have run for HEAD and passed.
+# network ones (the tag on GitHub, GitHub's CI checks for the commit, open Dependabot alerts, Maven Central). Every check
+# is of RELEASE_SHA, which must be HEAD. A bumped file also fails if it still has the previous release's version (the
+# CHANGELOG section below VERSION's) in a coordinate, a Maven <version> or llms.txt's Version line, and
+# RELEASE_NOTES.md's VERSION section must link the diff from that version. A tag VERSION may already exist, here or on
+# GitHub (creating the GitHub release first makes one), but only on RELEASE_SHA. And every CI check passing isn't
+# enough, since with [skip ci] or a disabled workflow a lone third-party check can be the whole list: each
+# RELEASE_REQUIRED_JOBS job must also have run for the commit and passed. Any open Dependabot alert fails it, whatever
+# its ecosystem or severity: the Maven ones cover what the artifacts bring and the build classpath, the npm ones the JS
+# toolchain that make tests runs, and the Actions ones the CI that vouches for the commit. Dismissing an alert that
+# doesn't apply, with a reason, on GitHub takes it off the list.
 release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail unless this checkout is fit to publish VERSION
 	@case "$(VERSION)" in *SNAPSHOT*|*-rc*|*-beta*|*-alpha*) \
 		echo "ERROR: $(VERSION) is a pre-release; make release publishes final versions" >&2; exit 1;; esac
 	@test -z "$$(git status --porcelain)" \
 		|| { echo "ERROR: the working tree is dirty; commit or stash first" >&2; exit 1; }
+	@$(call check_release_commit,run release-check on a checkout of it)
 	@branch=$$(git rev-parse --abbrev-ref HEAD); [ "$$branch" = "$(RELEASE_BRANCH)" ] \
 		|| { echo "ERROR: releases are cut from $(RELEASE_BRANCH), not $$branch" >&2; exit 1; }
 	@git fetch -q origin $(RELEASE_BRANCH) \
-		&& [ "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/$(RELEASE_BRANCH))" ] \
+		&& [ "$(RELEASE_SHA)" = "$$(git rev-parse origin/$(RELEASE_BRANCH))" ] \
 		|| { echo "ERROR: HEAD is not origin/$(RELEASE_BRANCH); pull or push first" >&2; exit 1; }
 	@grep -qE '^## \[$(VERSION_RE)\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$$' CHANGELOG.md \
 		|| { echo "ERROR: CHANGELOG.md has no dated '## [$(VERSION)] - YYYY-MM-DD' section" >&2; exit 1; }
@@ -247,7 +278,7 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 	awk -v h='## v$(VERSION) ' 'index($$0, h) == 1 { f = 1; next } f && /^## / { exit } f' RELEASE_NOTES.md \
 		| grep -qF "**Full Changelog**: https://github.com/pambrose/common-utils/compare/$$prev...$(VERSION)" \
 		|| { echo "ERROR: RELEASE_NOTES.md's v$(VERSION) section has no **Full Changelog** link to compare/$$prev...$(VERSION)" >&2; exit 1; }
-	@head=$$(git rev-parse HEAD); \
+	@head='$(RELEASE_SHA)'; \
 	tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
 	[ -z "$$tagged" ] || [ "$$tagged" = "$$head" ] \
 		|| { echo "ERROR: tag $(VERSION) points at another commit" >&2; exit 1; }; \
@@ -256,13 +287,13 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 	remote=$$(printf '%s\n' "$$refs" | tail -n 1 | cut -f 1); \
 	[ -z "$$remote" ] || [ "$$remote" = "$$head" ] \
 		|| { echo "ERROR: tag $(VERSION) on origin points at another commit" >&2; exit 1; }
-	@runs=$$(gh api "repos/{owner}/{repo}/commits/$$(git rev-parse HEAD)/check-runs" --paginate \
+	@runs=$$(gh api "repos/{owner}/{repo}/commits/$(RELEASE_SHA)/check-runs" --paginate \
 		--jq '.check_runs[] | "\(.status) \(.conclusion) \(.name)"') \
 		|| { echo "ERROR: could not read HEAD's CI checks from GitHub; is gh logged in?" >&2; exit 1; }; \
 	[ -n "$$runs" ] || { echo "ERROR: no CI checks have run for HEAD" >&2; exit 1; }; \
 	failed=$$(echo "$$runs" | grep -Ev '^completed (success|skipped|neutral) ' | sed 's/^/  /'); \
 	[ -z "$$failed" ] || { printf 'ERROR: CI has not passed for HEAD:\n%s\n' "$$failed" >&2; exit 1; }
-	@wfruns=$$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$$(git rev-parse HEAD)&per_page=100" \
+	@wfruns=$$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$(RELEASE_SHA)&per_page=100" \
 		--jq '.workflow_runs[] | "\(.id) \(.path | sub(".*/"; ""))"') \
 		|| { echo "ERROR: could not read HEAD's workflow runs from GitHub; is gh logged in?" >&2; exit 1; }; \
 	jobs=$$(echo "$$wfruns" | while read -r id wf; do \
@@ -274,6 +305,10 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 	missing=$$(echo '$(RELEASE_REQUIRED_JOBS)' | tr ';' '\n' | sed 's/^ *//' | while read -r job; do \
 		echo "$$jobs" | grep -qFx "$$job success" || echo "  $$job"; done); \
 	[ -z "$$missing" ] || { printf 'ERROR: required CI jobs have not passed for HEAD:\n%s\n' "$$missing" >&2; exit 1; }
+	@alerts=$$(gh api "repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100" --paginate \
+		--jq '.[] | "  #\(.number) \(.dependency.package.ecosystem) \(.dependency.package.name): \(.security_advisory.ghsa_id) (\(.security_advisory.severity)) in \(.dependency.manifest_path)"') \
+		|| { echo "ERROR: could not read the open Dependabot alerts from GitHub; is gh logged in?" >&2; exit 1; }; \
+	[ -z "$$alerts" ] || { printf 'ERROR: open Dependabot alerts; fix each, or dismiss it with a reason on GitHub:\n%s\n' "$$alerts" >&2; exit 1; }
 	@for a in $(MAVEN_ARTIFACTS); do \
 		code=$$(curl -sI -o /dev/null -w '%{http_code}' "$(MAVEN_CENTRAL_URL)/$$a/$(VERSION)/$$a-$(VERSION).pom"); \
 		case "$$code" in \
@@ -282,25 +317,26 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 			*) echo "ERROR: could not check Maven Central for $(MAVEN_GROUP):$$a:$(VERSION) (HTTP $$code)" >&2; exit 1;; \
 		esac; \
 	done
-	@echo "Ready to release $(VERSION) from $$(git rev-parse --short HEAD)"
+	@echo "Ready to release $(VERSION) from $$(git rev-parse --short $(RELEASE_SHA))"
 
 _confirm-release:
-	@echo "About to publish $(VERSION) to Maven Central. A Maven Central release can't be removed."
+	@echo "About to publish $(VERSION) from $$(git rev-parse --short $(RELEASE_SHA)) to Maven Central. A Maven Central release can't be removed."
 	@echo "  $(MAVEN_GROUP):<artifact>:$(VERSION) for these artifacts, plus each KMP module's per-target ones:"
 	@echo "$(MAVEN_ARTIFACTS)" | fold -s -w 100 | sed 's/^/    /'
 	@printf 'Continue? [y/N] ' && read ans && [ "$$ans" = "y" ] || { echo "Nothing published."; exit 1; }
 
 # Each step runs only if the one before it passed, so nothing is published until the checkout passes release-check and
-# make tests, which reruns every check task (lint, ABI, the tests of this host's targets and the coverage floors).
-# release-tag then tags HEAD as VERSION and pushes the tag, if a GitHub release created first hasn't already. The GitHub
-# release, when there is none yet, is printed as the next step. After a partial release, finish with the remaining
-# targets: release-check refuses a version already published.
+# make tests, which reruns every check task (lint, ABI, the tests of this host's targets and the coverage floors). Every
+# step is given this run's RELEASE_SHA, so publishing and tagging stop if HEAD has moved off the commit release-check
+# verified, or the working tree has changed, since. release-tag then tags that commit as VERSION and pushes the tag, if a
+# GitHub release created first hasn't already. The GitHub release, when there is none yet, is printed as the next step.
+# After a partial release, finish with the remaining targets: release-check refuses a version already published.
 release: ## Gate, test, then publish VERSION to Maven Central (asks first) and tag it
-	$(MAKE) release-check
+	$(MAKE) release-check RELEASE_SHA=$(RELEASE_SHA)
 	$(MAKE) tests
-	@$(MAKE) --no-print-directory _confirm-release
-	$(MAKE) publish-maven-central
-	$(MAKE) release-tag
+	@$(MAKE) --no-print-directory _confirm-release RELEASE_SHA=$(RELEASE_SHA)
+	$(MAKE) publish-maven-central RELEASE_SHA=$(RELEASE_SHA)
+	$(MAKE) release-tag RELEASE_SHA=$(RELEASE_SHA)
 	@prev=$$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null); \
 	echo; \
 	echo "Published $(VERSION) to Maven Central. It can take 10-30 minutes to appear under $(MAVEN_CENTRAL_URL)."; \
@@ -312,19 +348,21 @@ release: ## Gate, test, then publish VERSION to Maven Central (asks first) and t
 		echo "  gh release create $(VERSION) --verify-tag --title v$(VERSION) --notes-file <notes>"; \
 	fi
 
-# Tags HEAD as VERSION, as the earlier releases' lightweight tags are, and pushes the tag. make release runs it once
-# VERSION is published. It first fetches the tag from GitHub, where creating the GitHub release first makes it; a tag
-# already on HEAD is pushed again, which changes nothing, and one on another commit fails, as release-check does.
+# Tags RELEASE_SHA, which must be HEAD in a clean working tree, as VERSION, as the earlier releases' lightweight tags
+# are, and pushes the tag. make release runs it once VERSION is published. It first fetches the tag from GitHub, where
+# creating the GitHub release first makes it; a tag already on the commit is pushed again, which changes nothing, and
+# one on another commit fails, as release-check does.
 release-tag: _require-version ## Tag HEAD as VERSION and push the tag (make release runs it after publishing)
-	@git fetch -q origin "refs/tags/$(VERSION):refs/tags/$(VERSION)" 2>/dev/null; \
+	@$(call check_release_commit,nothing was tagged) \
+	git fetch -q origin "refs/tags/$(VERSION):refs/tags/$(VERSION)" 2>/dev/null; \
 	tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
 	if [ -z "$$tagged" ]; then \
-		git tag "$(VERSION)" || exit 1; \
-	elif [ "$$tagged" != "$$(git rev-parse HEAD)" ]; then \
+		git tag "$(VERSION)" "$(RELEASE_SHA)" || exit 1; \
+	elif [ "$$tagged" != "$(RELEASE_SHA)" ]; then \
 		echo "ERROR: tag $(VERSION) points at another commit" >&2; exit 1; \
 	fi; \
 	git push --quiet origin "refs/tags/$(VERSION)" \
-		&& echo "Tagged $$(git rev-parse --short HEAD) as $(VERSION) and pushed the tag"
+		&& echo "Tagged $$(git rev-parse --short $(RELEASE_SHA)) as $(VERSION) and pushed the tag"
 
 # Gradle's documented upgrade procedure: the first run rewrites
 # gradle-wrapper.properties using the *old* wrapper jar; the second run

@@ -2,6 +2,13 @@ import org.gradle.api.initialization.resolve.RepositoriesMode.FAIL_ON_PROJECT_RE
 
 pluginManagement {
     repositories {
+        // The com.pambrose.* convention plugins (their com.pambrose.kotlinter and com.pambrose.testing markers and the
+        // com.pambrose:pambrose-gradle-plugins jar) are published to Maven Central alone, so only Central may serve
+        // them: the Plugin Portal, searched first for every other plugin, can never supply a look-alike.
+        exclusiveContent {
+            forRepository { mavenCentral() }
+            filter { includeGroupAndSubgroups("com.pambrose") }
+        }
         gradlePluginPortal()
         mavenCentral()
     }

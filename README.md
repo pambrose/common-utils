@@ -372,4 +372,5 @@ Licensed under the Apache License, Version 2.0. See [License.txt](License.txt) f
 
 ## Support
 
-For questions, issues, or contributions, please use the GitHub issue tracker.
+For questions, issues, or contributions, please use the GitHub issue tracker. Report a security vulnerability
+privately instead, as [SECURITY.md](SECURITY.md) describes.
