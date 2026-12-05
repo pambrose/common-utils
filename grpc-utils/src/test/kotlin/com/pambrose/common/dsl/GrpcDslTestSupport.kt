@@ -18,6 +18,10 @@
 
 package com.pambrose.common.dsl
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.pambrose.common.utils.TlsContext
 import io.grpc.CallOptions
 import io.grpc.ManagedChannel
@@ -32,6 +36,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import org.slf4j.LoggerFactory
 
 internal const val LOOPBACK = "127.0.0.1"
 
@@ -83,6 +88,22 @@ internal inline fun <T> Server.use(block: (Server) -> T): T {
   } finally {
     shutdownNow()
     awaitTermination(5, TimeUnit.SECONDS)
+  }
+}
+
+/** Runs [block] with a function that snapshots the WARN lines logged by the dsl package in the meantime. */
+internal inline fun <T> capturingGrpcWarnings(block: (warnings: () -> List<String>) -> T): T {
+  val appender = ListAppender<ILoggingEvent>().apply { start() }
+  val logger = LoggerFactory.getLogger(GrpcDsl::class.java.packageName) as Logger
+  logger.addAppender(appender)
+  return try {
+    block {
+      synchronized(appender) { appender.list.toList() }
+        .filter { it.level == Level.WARN }
+        .map { it.formattedMessage }
+    }
+  } finally {
+    logger.detachAppender(appender)
   }
 }
 

@@ -21,7 +21,8 @@ real gRPC builder methods such as `addService(...)` or `directExecutor()`.
 - **`TlsUtils`**: builds client and server `TlsContext`s from certificate files
 - **Mutual authentication**: on a server, supplying a trust collection requires client certificates; on a client,
   supplying a certificate chain and private key presents one
-- **`TlsContext.PLAINTEXT_CONTEXT`**: the non-TLS context
+- **`TlsContext.PLAINTEXT_CONTEXT`**: the non-TLS context; `server` defaults to it, and `channel` uses it only when
+  you pass it (see [Security](#security))
 
 ### Server Management
 
@@ -37,7 +38,8 @@ import com.pambrose.common.dsl.GrpcDsl
 import com.pambrose.common.utils.TlsContext.Companion.PLAINTEXT_CONTEXT
 import com.pambrose.common.utils.TlsUtils
 
-// Plaintext server (tlsContext defaults to PLAINTEXT_CONTEXT)
+// Plaintext server (tlsContext defaults to PLAINTEXT_CONTEXT). It listens on every interface, so it logs a WARN:
+// see Security below
 val plaintextServer =
   GrpcDsl.server(port = 8080) {
     addService(MyServiceImpl())
@@ -56,7 +58,8 @@ val tlsServer =
     addService(MyServiceImpl())
   }
 
-// Server listening on the loopback address only; without bindAddress it listens on every interface
+// Plaintext server listening on the loopback address only, which logs no WARN; without bindAddress it listens on
+// every interface
 val localServer =
   GrpcDsl.server(port = 8080, bindAddress = "127.0.0.1") {
     addService(MyServiceImpl())
@@ -74,16 +77,24 @@ plaintextServer.start()
 
 ### Creating gRPC Channels
 
-`tlsContext` defaults to `PLAINTEXT_CONTEXT`; pass a context from `TlsUtils` for a TLS channel. The Netty
-transport needs `hostName` and a `port` in `0..65535`, and `channel` throws `IllegalArgumentException` without
-them.
+A Netty channel uses TLS unless you say otherwise: without a `tlsContext` it verifies the server against the JVM
+default trust store, as grpc-java's own `NettyChannelBuilder` does. Pass a context from `TlsUtils` to trust a
+private CA or to present a client certificate, and `PLAINTEXT_CONTEXT` for a plaintext channel. Before 6.0.0 the
+default was `PLAINTEXT_CONTEXT`; see [Upgrading to 6.0.0](#upgrading-to-600). The Netty transport needs
+`hostName` and a `port` in `0..65535`, and `channel` throws `IllegalArgumentException` without them.
 
 ```kotlin
 import com.pambrose.common.dsl.GrpcDsl
 import com.pambrose.common.utils.TlsContext.Companion.PLAINTEXT_CONTEXT
 import com.pambrose.common.utils.TlsUtils
 
-// Plaintext channel
+// TLS channel to a server whose certificate a public CA in the JVM trust store issued
+val publicTlsChannel =
+  GrpcDsl.channel(hostName = "api.example.com", port = 443) {
+    // configure the ManagedChannelBuilder here
+  }
+
+// Plaintext channel, asked for explicitly. Dialing localhost or a loopback IP address, it logs no WARN
 val plaintextChannel =
   GrpcDsl.channel(
     hostName = "localhost",
@@ -93,8 +104,8 @@ val plaintextChannel =
     // configure the ManagedChannelBuilder here
   }
 
-// TLS channel that retries UNAVAILABLE calls. Retry is on by default (as in grpc-java), but only transparent
-// retries happen until a retry policy is supplied through the service config.
+// Mutual-TLS channel, trusting a private CA, that retries UNAVAILABLE calls. Retry is on by default (as in
+// grpc-java), but only transparent retries happen until a retry policy is supplied through the service config.
 val tlsChannel =
   GrpcDsl.channel(
     hostName = "api.example.com",
@@ -126,7 +137,7 @@ val tlsChannel =
 
 // In-process channel, ignoring host, port and TLS
 val inProcessChannel =
-  GrpcDsl.channel(inProcessServerName = "test-server", tlsContext = PLAINTEXT_CONTEXT) {
+  GrpcDsl.channel(inProcessServerName = "test-server") {
     directExecutor()
   }
 ```
@@ -207,16 +218,71 @@ server that has already terminated is harmless: `shutdown()` then returns at onc
 observe it at that point. It rejects a timeout under a millisecond when the hook is registered, rather than
 failing at JVM exit where it would skip the shutdown entirely.
 
+## Security
+
+gRPC carries each RPC's payload and its metadata, including `authorization` headers and other credentials, in the
+clear unless the connection uses TLS. A plaintext client against a TLS server fails rather than leaks, but two
+plaintext ends exchange everything unencrypted.
+
+- **Channels use TLS by default.** `channel` without a `tlsContext` uses TLS, verifies the server certificate
+  against the JVM default trust store (`cacerts`, or the store `javax.net.ssl.trustStore` names), and checks that
+  it names the host you dial. That is grpc-java's own default, which this module reversed before 6.0.0. Pass
+  `TlsUtils.buildClientTlsContext(trustCertCollectionFilePath = ...)` to trust only a private CA;
+  `TlsUtils.buildClientTlsContext()` with no arguments builds a context like the default, for code that has to
+  pass one along.
+- **Plaintext is opt-in on a channel.** Pass `tlsContext = PLAINTEXT_CONTEXT`; any `TlsContext` whose
+  `sslContext` is `null` means the same.
+- **Servers are plaintext by default**, since there is no certificate to default to, and listen on every
+  interface unless `bindAddress` is set. Serve TLS with `TlsUtils.buildServerTlsContext(...)`, or keep a
+  plaintext server on `bindAddress = "127.0.0.1"` when only local processes should reach it.
+- **TLS alone does not authenticate clients.** Supplying a server's `trustCertCollectionFilePath` requires a
+  client certificate issued by that CA (mutual TLS); otherwise authenticate callers yourself, for example in a
+  `ServerInterceptor`.
+- **`overrideAuthority` changes the name the certificate is checked against.** Set it only to a name the server's
+  certificate is meant to carry, such as when dialing an IP address.
+
+A plaintext Netty channel to another host, or a plaintext Netty server that other hosts can reach, logs a WARN when
+it is built:
+
+| Built with                                     | WARN when                                                                            |
+|------------------------------------------------|--------------------------------------------------------------------------------------|
+| `channel(..., tlsContext = PLAINTEXT_CONTEXT)` | `hostName` is not `localhost` or a loopback IP literal, such as `127.0.0.1` or `::1` |
+| `server(...)` without a TLS `tlsContext`       | it has no `bindAddress`, or one that does not resolve to a loopback address          |
+
+The channel check does no DNS lookup, so a name other than `localhost` that resolves to a loopback address still
+warns. The in-process transport never warns. The check sees only `tlsContext`: a `usePlaintext()` or
+`negotiationType(...)` call in the trailing lambda overrides it, and logs nothing.
+
+### Upgrading to 6.0.0
+
+`channel` now defaults to TLS with the JVM default trust store instead of `PLAINTEXT_CONTEXT`. The default lives
+in this library, so code compiled against 5.x picks it up too, without being recompiled. A call that omitted
+`tlsContext` and dialed a plaintext server now fails with `UNAVAILABLE` on its first RPC. Either serve TLS from
+that server (the better fix), or keep plaintext by passing it explicitly:
+
+```kotlin
+// 5.x: plaintext by default
+GrpcDsl.channel(hostName = "metrics.internal", port = 50051) {}
+
+// 6.0.0: the same plaintext channel. A host that is not loopback also logs a WARN
+GrpcDsl.channel(hostName = "metrics.internal", port = 50051, tlsContext = PLAINTEXT_CONTEXT) {}
+```
+
+Calls that already passed a `tlsContext`, and in-process channels, behave as before. `server` still defaults to
+plaintext, but now logs a WARN when it listens beyond loopback.
+
 ## API Reference
 
 ### `GrpcDsl`
 
-- `channel(hostName: String = "", port: Int = -1, enableRetry: Boolean = true, maxRetryAttempts: Int = 5, tlsContext: TlsContext = PLAINTEXT_CONTEXT, overrideAuthority: String = "", inProcessServerName: String = "", block: ManagedChannelBuilder<*>.() -> Unit): ManagedChannel`
+- `channel(hostName: String = "", port: Int = -1, enableRetry: Boolean = true, maxRetryAttempts: Int = 5, tlsContext: TlsContext = <TLS with the JVM default trust store>, overrideAuthority: String = "", inProcessServerName: String = "", block: ManagedChannelBuilder<*>.() -> Unit): ManagedChannel`
+  — pass `tlsContext = PLAINTEXT_CONTEXT` for a plaintext channel. A plaintext channel to a host that is not
+  loopback logs a WARN
 - `server(port: Int = -1, tlsContext: TlsContext = PLAINTEXT_CONTEXT, inProcessServerName: String = "", bindAddress: String? = null, block: ServerBuilder<*>.() -> Unit): Server`
   — without `inProcessServerName`, `port` must be in `0..65535` (`0` lets the OS choose), or it throws
   `IllegalArgumentException`. `bindAddress` is trimmed and resolved when the server is built; a blank one, or
   one that does not resolve to an IP address, throws `IllegalArgumentException` (pass `null` to listen on every
-  interface). The in-process transport ignores it
+  interface). The in-process transport ignores it. A plaintext server listening beyond loopback logs a WARN
 - `attributes(block: Attributes.Builder.() -> Unit): Attributes`
 - `streamObserver(init: StreamObserverHelper<T>.() -> Unit): StreamObserver<T>` — each callback may be
   registered at most once; a second registration throws `IllegalStateException`

@@ -249,11 +249,12 @@ dialect-specific: the MERGE-based statement H2 uses rejects `where`, for example
 
 ## Security Considerations
 
-⚠️ **`CustomExpr` embeds its text directly into the generated SQL.**
+⚠️ **`CustomExpr` embeds its text directly into the generated SQL**, with no escaping or parameter binding, and so
+do `customDateTimeConstant` and `dateTimeExpr`, which build one. Their KDoc carries the same warning.
 
-- Never build a `CustomExpr` from user-supplied input
-- Reserve it for fixed SQL fragments such as `NOW()` or `CURRENT_DATE`
-- Use Exposed's parameterized expressions for anything derived from request data
+- Never build a `CustomExpr`, `customDateTimeConstant` or `dateTimeExpr` from user-supplied input
+- Reserve them for fixed SQL fragments such as `NOW()` or `CURRENT_DATE`
+- Use Exposed's parameterized expressions (such as `stringParam(...)`) for anything derived from request data
 
 ⚠️ **`KotlinSqlLogger` inlines bound arguments into each logged statement**, so the log holds whatever values were
 written, passwords and personal data included. It logs at debug level for that reason; think twice before

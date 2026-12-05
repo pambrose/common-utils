@@ -5,6 +5,7 @@ public final class com/pambrose/common/redis/RedisUtils {
 	public static final field REDIS_MAX_WAIT_SECS Ljava/lang/String;
 	public static final field REDIS_MIN_IDLE_SIZE Ljava/lang/String;
 	public static final field UNLIMITED_POOL_SIZE I
+	public final fun escapeGlob (Ljava/lang/String;)Ljava/lang/String;
 	public final fun newRedisClient (Ljava/lang/String;IIIJ)Lredis/clients/jedis/RedisClient;
 	public static synthetic fun newRedisClient$default (Lcom/pambrose/common/redis/RedisUtils;Ljava/lang/String;IIIJILjava/lang/Object;)Lredis/clients/jedis/RedisClient;
 	public final fun scanKeys (Lredis/clients/jedis/UnifiedJedis;Ljava/lang/String;I)Lkotlin/sequences/Sequence;
