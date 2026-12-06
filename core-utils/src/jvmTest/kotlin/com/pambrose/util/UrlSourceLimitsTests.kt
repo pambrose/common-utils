@@ -268,6 +268,22 @@ class UrlSourceLimitsTests : StringSpec() {
       }
     }
 
+    // disconnect() cannot end a read in progress. With no readTimeout, the fetchTimeout, which caps each read, ends
+    // one that would never return, and with it the fetch's thread.
+    "the thread of a fetch abandoned in a read that never returns ends, even with no readTimeout" {
+      ServerSocket(0, 0, LOOPBACK).use { listener ->
+        thread(isDaemon = true) { listener.stallBody() }
+        val earlier = fetchThreads()
+        shouldThrow<SocketTimeoutException> {
+          UrlSource(listener.url, readTimeout = Duration.INFINITE, fetchTimeout = 200.milliseconds).content
+        }
+        (fetchThreads() - earlier).forEach { worker ->
+          worker.join(3_000)
+          worker.isAlive shouldBe false
+        }
+      }
+    }
+
     // An IOException, like every failure of content, so a Java caller catches it; the interrupt status stays set.
     "waiting for a fetch with a fetchTimeout can be interrupted, which fails with an InterruptedIOException" {
       // Nothing accepts the connection, so the request waits in the backlog for a reply that never comes.
@@ -492,6 +508,24 @@ private fun ServerSocket.trickleHeaders(released: CountDownLatch) {
     }
   }
 }
+
+// Answers the first connection with its headers and the first byte of a longer body, then sends nothing more, and
+// keeps the connection open until the client closes it.
+private fun ServerSocket.stallBody() {
+  accept().use { socket ->
+    socket.getOutputStream().apply {
+      write("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx".encodeToByteArray())
+      flush()
+    }
+    // The client sends nothing after its request, so the read ends only when it closes the connection.
+    val input = socket.getInputStream()
+    val _ = runCatching { while (input.read() != -1) Unit }
+  }
+}
+
+// The threads UrlSource runs bounded fetches on.
+private fun fetchThreads(): Set<Thread> =
+  Thread.getAllStackTraces().keys.filterTo(HashSet()) { it.name == "UrlSource fetch" }
 
 private fun tempFileUrl(text: String): String {
   val tmp = Files.createTempFile("url-source-limits-test", ".txt").toFile()

@@ -16,7 +16,7 @@
 
 package com.pambrose.common.script
 
-import com.pambrose.common.script.ScriptUtils.resetContext
+import com.pambrose.common.script.ScriptUtils.clearAndResetContext
 import com.pambrose.common.util.isNull
 import com.pambrose.common.util.pluralize
 import com.pambrose.common.util.toDoubleQuoted
@@ -96,7 +96,7 @@ abstract class AbstractScript : AbstractEngine {
     values.clear()
     typeMap.clear()
     unboundNames.clear()
-    scriptEngine.resetContext(nullGlobalContext)
+    scriptEngine.clearAndResetContext(nullGlobalContext)
   }
 
   /**

@@ -55,20 +55,25 @@ internal class KtorServletResponse : HttpServletResponse {
   private var charEncodingValue: String? = null
   private var writerUsed = false
   private var streamUsed = false
-  private var printWriter: PrintWriter? = null
+
+  // Every writer getWriter() has created, by charset. As in a servlet container, a writer obtained before reset() still
+  // writes to the body, so each one is flushed into it, and getWriter() returns it again while the charset is the same.
+  private val writers = mutableMapOf<Charset, PrintWriter>()
   private var servletOutputStream: ServletOutputStream? = null
   private var committed = false
 
   internal fun getBodyBytes(): ByteArray {
-    printWriter?.flush()
+    flushWriters()
     return buffer.toByteArray()
   }
 
   // The size of the body getBodyBytes() returns, without copying it.
   internal fun getBodySize(): Int {
-    printWriter?.flush()
+    flushWriters()
     return buffer.size()
   }
+
+  private fun flushWriters() = writers.values.forEach(PrintWriter::flush)
 
   override fun getStatus(): Int = statusCode
 
@@ -171,9 +176,9 @@ internal class KtorServletResponse : HttpServletResponse {
   override fun getWriter(): PrintWriter {
     check(!streamUsed) { "getOutputStream() has already been called on this response" }
     writerUsed = true
-    return printWriter
-      ?: PrintWriter(OutputStreamWriter(buffer, Charset.forName(characterEncoding)), true)
-        .also { printWriter = it }
+    // The charset cannot change while writerUsed is set, so this returns the same writer until reset().
+    val charset = Charset.forName(characterEncoding)
+    return writers.getOrPut(charset) { PrintWriter(OutputStreamWriter(buffer, charset), true) }
   }
 
   override fun getOutputStream(): ServletOutputStream {
@@ -245,7 +250,7 @@ internal class KtorServletResponse : HttpServletResponse {
 
   // The whole response is buffered until the servlet returns, so flushing only commits it.
   override fun flushBuffer() {
-    printWriter?.flush()
+    flushWriters()
     committed = true
   }
 
@@ -255,7 +260,8 @@ internal class KtorServletResponse : HttpServletResponse {
   }
 
   // As the servlet spec defines, reset also clears the character encoding and whether getWriter() or
-  // getOutputStream() has been called, so either may be called next. A writer or stream obtained before is stale.
+  // getOutputStream() has been called, so either may be called next. A writer or stream obtained before still writes
+  // to the body, as in a servlet container; a writer keeps the charset it was created with.
   override fun reset() {
     resetBuffer()
     headers.clear()
@@ -264,14 +270,12 @@ internal class KtorServletResponse : HttpServletResponse {
     charEncodingValue = null
     writerUsed = false
     streamUsed = false
-    printWriter = null
-    servletOutputStream = null
   }
 
   private fun checkNotCommitted() = check(!committed) { "The response has already been committed" }
 
   private fun discardBufferedOutput() {
-    printWriter?.flush()
+    flushWriters()
     buffer.reset()
   }
 

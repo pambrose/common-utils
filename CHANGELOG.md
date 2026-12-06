@@ -113,9 +113,12 @@ Phases 2 to 4, besides the three new defaults above:
 - core-utils' `UrlSource` (and the repository sources) can bound a fetch: `fetchTimeout` limits the whole fetch, which
   `readTimeout` only did per read, and `maxBytes` the body, which was read whole (SA-002). Both stay unbounded by
   default; set them for untrusted URLs. A caller interrupted while it waits for a bounded fetch abandons it and gets
-  an `InterruptedIOException`, with its interrupt status still set.
+  an `InterruptedIOException`, with its interrupt status still set. A `fetchTimeout` also caps `connectTimeout` and
+  `readTimeout`, an infinite one included, so the thread of an abandoned fetch always ends.
 - core-utils' `maskUrlCredentials()` also masks `password=` in query parameters and in `;`-separated JDBC properties,
-  and its README no longer claims every connection string is safe to log after it (SA-003).
+  and its README no longer claims every connection string is safe to log after it (SA-003). A quote does not end a
+  value, since lenient drivers accept one in a password, so in a quoted or JSON URL the mask runs on past the
+  closing quote to the next `&` (`;` for a property) or whitespace.
 - guava-utils' `unzip(maxBytes)` enforces `maxBytes` on input without a gzip header too, as its KDoc promised (SA-015).
 - script-utils-java no longer leaks a file descriptor per classpath jar on each evaluation until GC, which could
   exhaust the process's descriptors (SA-016).
@@ -210,6 +213,17 @@ Phases 2 to 4, besides the three new defaults above:
 - recaptcha-utils: a verification that a configured check rejects logs a WARN saying which check failed.
 - grpc-utils: a TLS channel's INFO line reads "using TLS with the JVM default trust store" when no `tlsContext` was
   given.
+- script-utils-common: `ScriptEngine.resetContext()` no longer empties the engine-scope bindings it replaces, which
+  5.4.0 made it do (R3-024), since a caller's own or shared bindings were emptied with them. `AbstractScript` and
+  `AbstractExprEvaluator`, whose engines' bindings the library owns, still empty them when they reset, so pooled
+  engines release the previous user's variables and the Kotlin engine's REPL state as before.
+
+### Bug fixes
+
+- ktor-server-utils: a writer a servlet obtained from the response before `reset()` writes to the body again, as in
+  a servlet container, in the charset it was created with. Since 5.4.0, what it wrote after the reset without a
+  `println` was lost, so an error page written that way went out empty. `getWriter()` after `reset()` returns the
+  same writer while the charset is unchanged.
 
 ### Build & tooling
 

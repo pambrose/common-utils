@@ -127,7 +127,8 @@ keeps its own class and is declared with its registered element type, such as `k
 ### Resetting
 
 - **`resetContext(nullGlobalContext)`** clears the value and type maps and gives the engine a fresh
-  `SimpleScriptContext`, emptying the engine-scope bindings it replaces (see [Engine Bindings](#engine-bindings))
+  `SimpleScriptContext`, emptying the engine-scope bindings it replaces, which the instance owns (see
+  [Engine Bindings](#engine-bindings))
 - **`resetForReuse(nullGlobalContext)`** prepares an instance for its next user; `AbstractScriptPool` calls it when an
   instance is returned, and subclasses holding more state extend it — `JavaScript` also clears its imports and
   restores the default isolation
@@ -285,10 +286,13 @@ engine.engineBindings["key"] = "value"
 bindings, or `null` when `nullGlobalContext` is `true`. `globalBindings` and `bindings(scope)` are nullable for that
 reason; `engineBindings` never is.
 
-Before replacing the context, `resetContext` empties the engine-scope bindings it replaces. The Kotlin and Jython
-engines keep the context of their last evaluation until the next one, so otherwise an idle engine would keep the
-previous variables, and the Kotlin engine its whole REPL state, reachable. The global-scope bindings it replaces are
-left as they are, since `ScriptEngineManager` gives the same ones to every engine it creates.
+`resetContext` leaves the bindings it replaces as they are (since 6.0.0; 5.4.0 to 5.5.0 emptied the engine-scope
+ones), since they may be yours, or shared with other engines. The Kotlin and Jython engines keep the context of their
+last evaluation until the next one, so an idle engine keeps the previous engine-scope variables, and the Kotlin engine
+its whole REPL state, reachable until it evaluates again: clear the engine-scope bindings before `resetContext` to
+release them sooner. `AbstractScript` and `AbstractExprEvaluator`, which own their engines' bindings, empty the
+engine-scope ones when they reset, and leave the global-scope ones alone, since `ScriptEngineManager` gives the same
+ones to every engine it creates.
 
 ## API Reference
 

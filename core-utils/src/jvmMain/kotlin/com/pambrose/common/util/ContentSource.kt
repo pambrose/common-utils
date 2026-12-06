@@ -444,7 +444,9 @@ open class GitLabFile(
  * abandons the fetch, and [content] throws a [java.io.InterruptedIOException] with the caller's interrupt status still
  * set, so that, like every failure of [content], it is an [IOException]. When the deadline passes, [content] throws a
  * [java.net.SocketTimeoutException] and the fetch is abandoned: its connection is closed, or, if the fetch is in the
- * middle of a read, the fetch stops when that read returns, which a finite [readTimeout] guarantees.
+ * middle of a read, the fetch stops when that read returns. So that such a read always ends, a [fetchTimeout] also
+ * caps [connectTimeout] and [readTimeout], an infinite one included: no connection attempt or read waits longer than
+ * the whole fetch may take.
  *
  * The exceptions [UrlSource] throws itself name the URL without its user info, query or fragment, which can hold
  * credentials or tokens; those [java.net.HttpURLConnection] throws, such as the `IOException` for a 5xx status, can
@@ -513,9 +515,12 @@ open class UrlSource(
     followRedirects,
   )
 
-  private val connectTimeoutMillis = connectTimeout.toTimeoutMillis("connectTimeout")
-  private val readTimeoutMillis = readTimeout.toTimeoutMillis("readTimeout")
   private val fetchTimeoutMillis = fetchTimeout.toTimeoutMillis("fetchTimeout")
+
+  // A fetchTimeout caps each connection attempt and each read: one that waits longer than the whole fetch may has
+  // already failed it, and disconnect() cannot end a read in progress, so the cap is what ends an abandoned fetch.
+  private val connectTimeoutMillis = connectTimeout.toTimeoutMillis("connectTimeout").cappedAt(fetchTimeoutMillis)
+  private val readTimeoutMillis = readTimeout.toTimeoutMillis("readTimeout").cappedAt(fetchTimeoutMillis)
 
   init {
     require(maxBytes >= 0) { "maxBytes must not be negative but was $maxBytes" }
@@ -666,6 +671,9 @@ private fun Duration.toTimeoutMillis(name: String): Int {
     else -> ceil(toDouble(DurationUnit.MILLISECONDS)).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()
   }
 }
+
+// This timeout in milliseconds, no longer than [limit]. In both, 0 means no timeout.
+private fun Int.cappedAt(limit: Int): Int = if (limit == 0 || this in 1..limit) this else limit
 
 /**
  * A [ContentSource] that reads content from a local file.

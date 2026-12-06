@@ -60,6 +60,14 @@ class MaskUrlCredentialsTests : StringSpec() {
         "jdbc:postgresql://db/app?password=*****&ssl=true"
     }
 
+    // Lenient drivers accept an unencoded quote in a password, so ending the value at one would leave the rest visible.
+    "a quote does not end a query value, so the masking runs on past a quoted URL to the next & or whitespace" {
+      """{"url":"jdbc:postgresql://h/db?password=s3"cret","user":"bob"} next""".maskUrlCredentials() shouldBe
+        """{"url":"jdbc:postgresql://h/db?password=***** next"""
+      "'jdbc:mysql://h/db?password=s3cret', retrying".maskUrlCredentials() shouldBe
+        "'jdbc:mysql://h/db?password=***** retrying"
+    }
+
     "every password parameter is masked, together with the authority credentials" {
       "https://u:p@h/db?password=a&password=b".maskUrlCredentials() shouldBe
         "https://*****:*****@h/db?password=*****&password=*****"

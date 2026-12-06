@@ -168,7 +168,8 @@ The servlet's `destroy()` is called when the application stops.
   (`If-Modified-Since`, `Last-Modified`) work through `HttpServlet`'s defaults.
 - **Spec-defined helpers:** on the response, `set`/`addDateHeader`, `set`/`addIntHeader`, `flushBuffer`,
   `resetBuffer`, `reset` (which also clears the character encoding and whether `getWriter()` or `getOutputStream()`
-  was called, so either may be used next), a `null` header name (ignored by every header setter), and `null` values
+  was called, so either may be used next; a writer obtained before it still writes to the body, in its own charset),
+  a `null` header name (ignored by every header setter), and `null` values
   for `setHeader`, `addHeader`, `setContentType` (which clears the character encoding too, unless `getWriter()` has
   been called) and `setCharacterEncoding`. `setContentLength` is accepted and ignored, like a `Content-Length` header.
   On the request, `getCookies`, `getDateHeader`, `getIntHeader`, `getRequestURL`, `isSecure`, `getCharacterEncoding`,

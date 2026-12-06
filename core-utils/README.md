@@ -80,6 +80,8 @@ takes time linear in its length:
   directly followed by `=`, as JDBC URLs carry it: `?password=s3cret`, `&password=s3cret` and SQL Server's
   `;password=s3cret` or `;password={s3;cret}` all become `password=*****`. A value after `?` or `&` ends at the next
   `&` or whitespace, and one after `;` at the next `;` or whitespace, or after the closing `}` of a braced value.
+  Nothing else ends a value, a quote included, since lenient drivers accept an unencoded one in a password: for a URL
+  inside quotes or JSON, the mask runs on past the closing quote, hiding the text up to the value's end too.
 
 It is not a general secret scrubber. These are left unmasked, so mask them yourself before logging:
 
@@ -389,7 +391,8 @@ negative timeout or `maxBytes` throws `IllegalArgumentException` when the source
   the deadline passes, `content` throws `java.net.SocketTimeoutException` and the fetch is abandoned, its connection
   closed. Interrupting the caller abandons the fetch too, and `content` throws `java.io.InterruptedIOException`, with
   the caller's interrupt status still set. A fetch abandoned in the middle of a read stops when that read returns, so
-  keep `readTimeout` finite.
+  a `fetchTimeout` also caps `connectTimeout` and `readTimeout`, an infinite one included: no connection attempt or
+  read waits longer than the whole fetch may take.
 - **`maxBytes`** bounds the body (no limit by default): a larger body, or a `Content-Length` announcing one, makes
   `content` throw an `IOException` instead of reading it all into memory. An error status still throws what
   `HttpURLConnection` throws for it, such as `FileNotFoundException` for a 404.

@@ -51,6 +51,9 @@ deprecation warnings still compiles, apart from the source changes below.
   decoding (SA-022), and recaptcha-utils can check the reply's hostname, v3 score and action (SA-024).
 - **Smaller additions**: `HerokuHttpsRedirect`'s `allowedHosts`, `ZipkinConfig.scheme`, redis-utils' `escapeGlob()`,
   and default `false` values for every `MetricsConfig` exporter flag.
+- **Fixes**: a servlet's writer obtained before `reset()` writes to the body again (lost since 5.4.0), and
+  `ScriptEngine.resetContext()` no longer empties bindings a caller installed; the library's own script classes
+  still empty theirs.
 - **Release and repository hardening**: publishing keeps the signing key and Central token out of long-lived daemons,
   `make release` publishes and tags only the commit it verified, and the repository requires SHA-pinned actions,
   protects tags and takes vulnerability reports privately (`SECURITY.md`).
