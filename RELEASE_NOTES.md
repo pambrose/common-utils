@@ -31,7 +31,8 @@ deprecation warnings still compiles, apart from the source changes below.
 - **Source changes**: a service's `initBlock` passed positionally no longer compiles, since the new `filters` comes
   before it; Java code calling a constructor or `copy` that gained a parameter passes every argument; a
   `RecaptchaConfig` implementation that already declares one of the new members needs `override`; and Java code
-  calling a content source's `getContent()` must catch or declare the `IOException` it now declares.
+  calling a content source's `getContent()`, or an expression pool's `blockingEval`, must catch or declare the
+  checked exceptions they now declare.
 
 ### Highlights
 

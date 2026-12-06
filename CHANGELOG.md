@@ -36,6 +36,9 @@ deprecation warnings still compiles, apart from the source changes listed below.
     `UrlSource`, so Java code calling `getContent()` must catch or declare it. Without the declaration, Java could
     not catch the `IOException`s it throws, since `javac` rejects a `catch` of a checked exception that the call does
     not declare.
+  - script-utils-common's `AbstractExprEvaluatorPool.blockingEval(expr)` declares `ScriptException` and
+    `InterruptedException`, as its new `java.time.Duration` overload does, so Java code calling it must catch or
+    declare them.
 - Removed, as 5.x announced for 6.0.0 (binary incompatible):
   - The 23 hidden overloads that kept older signatures linking for code compiled against earlier releases. No source
     could call them. They are the constructors and `copy` methods of service-utils' `AdminConfig`, `MetricsConfig`

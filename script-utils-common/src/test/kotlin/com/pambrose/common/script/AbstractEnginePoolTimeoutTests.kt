@@ -59,6 +59,7 @@ class AbstractEnginePoolTimeoutTests : StringSpec() {
     abandonedInstanceTests()
     timedScriptPoolTests()
     blockingEvalTests()
+    blockingEvalInterruptTests()
   }
 
   private fun abandonedInstanceTests() {
@@ -254,10 +255,43 @@ class AbstractEnginePoolTimeoutTests : StringSpec() {
       }
     }
 
-    "the java.time.Duration blockingEval declares what a Java caller must catch" {
-      AbstractExprEvaluatorPool::class.java
-        .getMethod("blockingEval", String::class.java, java.time.Duration::class.java)
-        .exceptionTypes.toList() shouldBe [ScriptException::class.java, InterruptedException::class.java]
+    // Without the declaration, javac rejects a catch of either around the call as unreachable.
+    "both blockingEval overloads declare what a Java caller must catch" {
+      listOf(
+        arrayOf(String::class.java),
+        arrayOf(String::class.java, java.time.Duration::class.java),
+      ).forEach { params ->
+        AbstractExprEvaluatorPool::class.java
+          .getMethod("blockingEval", *params)
+          .exceptionTypes.toList() shouldBe [ScriptException::class.java, InterruptedException::class.java]
+      }
+    }
+  }
+
+  private fun blockingEvalInterruptTests() {
+    "interrupting a blockingEval caller waiting for an evaluator throws InterruptedException" {
+      val pool = FakeEvaluatorPool(size = 1)
+      val entered = CountDownLatch(1)
+      val release = CountDownLatch(1)
+      pool.created.single().onCheck = {
+        entered.countDown()
+        release.await(LATCH_SECS, TimeUnit.SECONDS)
+      }
+      val holder = thread { pool.blockingEval("true") }
+      entered.await(LATCH_SECS, TimeUnit.SECONDS) shouldBe true
+
+      val failure = AtomicReference<Throwable?>(null)
+      val waiter = thread { failure.store(runCatching { pool.blockingEval("true") }.exceptionOrNull()) }
+      waiter.interrupt()
+      waiter.join(MAX_ELAPSED.inWholeMilliseconds)
+      waiter.isAlive shouldBe false
+      failure.load().shouldBeInstanceOf<InterruptedException>()
+
+      // The interrupted waiter took nothing, so the pool gets its evaluator back.
+      release.countDown()
+      holder.join(MAX_ELAPSED.inWholeMilliseconds)
+      pool.created.single().onCheck = {}
+      withTimeout(TIMEOUT) { pool.eval("true") } shouldBe true
     }
 
     "interrupting a Java-style blockingEval caller throws InterruptedException and stops the evaluation" {
