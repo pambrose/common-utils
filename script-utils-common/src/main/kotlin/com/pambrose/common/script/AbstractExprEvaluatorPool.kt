@@ -79,7 +79,10 @@ abstract class AbstractExprEvaluatorPool<T : AbstractExprEvaluator>(
    *
    * @param expr the expression to evaluate
    * @return the boolean result of the evaluation
+   * @throws ScriptException if the expression fails
+   * @throws InterruptedException if the calling thread is interrupted while it waits for an evaluator
    */
+  @Throws(ScriptException::class, InterruptedException::class)
   fun blockingEval(expr: String): Boolean =
     runBlocking {
       eval(expr)
