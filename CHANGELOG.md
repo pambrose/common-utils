@@ -2,6 +2,12 @@
 
 All notable changes to Common Utils are documented in this file.
 
+## [Unreleased]
+
+### Build & tooling
+
+- `make test-jdks` runs the JVM tests on JDK 21 and 25, as the Weekly workflow does.
+
 ## [6.0.0] - 2026-12-06
 
 This major release fixes every item of the
