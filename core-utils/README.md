@@ -80,8 +80,8 @@ takes time linear in its length:
   directly followed by `=`, as JDBC URLs carry it: `?password=s3cret`, `&password=s3cret` and SQL Server's
   `;password=s3cret` or `;password={s3;cret}` all become `password=*****`. A value after `?` or `&` ends at the next
   `&` or whitespace, and one after `;` at the next `;` or whitespace, or after the closing `}` of a braced value.
-  Nothing else ends a value, a quote included, since lenient drivers accept an unencoded one in a password: for a URL
-  inside quotes or JSON, the mask runs on past the closing quote, hiding the text up to the value's end too.
+  A quote does not end a value, since lenient drivers accept one in a password, so in a quoted or JSON URL the mask
+  runs on past the closing quote.
 
 It is not a general secret scrubber. These are left unmasked, so mask them yourself before logging:
 

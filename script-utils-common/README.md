@@ -286,13 +286,12 @@ engine.engineBindings["key"] = "value"
 bindings, or `null` when `nullGlobalContext` is `true`. `globalBindings` and `bindings(scope)` are nullable for that
 reason; `engineBindings` never is.
 
-`resetContext` leaves the bindings it replaces as they are (since 6.0.0; 5.4.0 to 5.5.0 emptied the engine-scope
-ones), since they may be yours, or shared with other engines. The Kotlin and Jython engines keep the context of their
-last evaluation until the next one, so an idle engine keeps the previous engine-scope variables, and the Kotlin engine
-its whole REPL state, reachable until it evaluates again: clear the engine-scope bindings before `resetContext` to
-release them sooner. `AbstractScript` and `AbstractExprEvaluator`, which own their engines' bindings, empty the
-engine-scope ones when they reset, and leave the global-scope ones alone, since `ScriptEngineManager` gives the same
-ones to every engine it creates.
+`resetContext` leaves the bindings it replaces as they are (since 6.0.0), since they may be yours, or shared with
+other engines. The Kotlin and Jython engines keep the context of their last evaluation until the next one, so an idle
+engine keeps the previous engine-scope variables, and the Kotlin engine its whole REPL state, reachable until it
+evaluates again: clear the engine-scope bindings before `resetContext` to release them sooner. `AbstractScript` and
+`AbstractExprEvaluator`, which own their engines' bindings, empty the engine-scope ones when they reset, and leave the
+global-scope ones alone, since `ScriptEngineManager` gives the same ones to every engine it creates.
 
 ## API Reference
 

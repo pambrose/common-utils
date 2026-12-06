@@ -471,15 +471,6 @@ class KtorServletResponseTests : StringSpec() {
       response.getBodyBytes().toString(Charsets.UTF_8) shouldBe "error"
     }
 
-    "flushBuffer flushes a writer obtained before reset" {
-      val response = KtorServletResponse()
-      val writer = response.writer
-      response.reset()
-      writer.print("flushed")
-      response.flushBuffer()
-      response.getBodyBytes().toString(Charsets.UTF_8) shouldBe "flushed"
-    }
-
     "getWriter after reset returns the same writer while the character encoding is unchanged" {
       val response = KtorServletResponse()
       val writer = response.writer
@@ -487,15 +478,23 @@ class KtorServletResponseTests : StringSpec() {
       response.writer shouldBeSameInstanceAs writer
     }
 
-    "a writer obtained before reset keeps its own encoding when the next writer has another" {
+    "writers obtained before and after reset keep their own encodings, and their text keeps its order" {
       val response = KtorServletResponse()
       val utf8 = response.writer
       response.reset()
       response.characterEncoding = "ISO-8859-1"
-      response.writer.print("\u00e9")
-      response.getBodyBytes() shouldBe byteArrayOf(0xE9.toByte())
+      val latin1 = response.writer
+      latin1.print("\u00e9")
       utf8.print("\u00e9")
-      response.getBodyBytes() shouldBe byteArrayOf(0xE9.toByte(), 0xC3.toByte(), 0xA9.toByte())
+      latin1.print("!")
+      response.getBodyBytes() shouldBe byteArrayOf(0xE9.toByte(), 0xC3.toByte(), 0xA9.toByte(), '!'.code.toByte())
+    }
+
+    "a surrogate pair written in two parts is encoded whole" {
+      val response = KtorServletResponse()
+      response.writer.print('\uD83D')
+      response.writer.print('\uDE00')
+      response.getBodyBytes() shouldBe "\uD83D\uDE00".toByteArray(Charsets.UTF_8)
     }
 
     "sendError discards what a writer obtained before reset has written" {

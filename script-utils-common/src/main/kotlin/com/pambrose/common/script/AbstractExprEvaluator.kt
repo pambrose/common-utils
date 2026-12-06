@@ -17,6 +17,7 @@
 package com.pambrose.common.script
 
 import com.pambrose.common.script.ScriptUtils.clearAndResetContext
+import com.pambrose.common.script.ScriptUtils.resetContext
 
 /**
  * Evaluates expressions with a JSR 223 script engine.
@@ -40,7 +41,7 @@ abstract class AbstractExprEvaluator(
 
   init {
     // ScriptEngineManager gives every engine it creates the same global Bindings, so give this one its own.
-    scriptEngine.clearAndResetContext(nullGlobalContext = false)
+    scriptEngine.resetContext()
   }
 
   /**

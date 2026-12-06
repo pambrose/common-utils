@@ -515,18 +515,16 @@ open class UrlSource(
     followRedirects,
   )
 
+  private val connectTimeoutMillis = connectTimeout.toTimeoutMillis("connectTimeout")
+  private val readTimeoutMillis = readTimeout.toTimeoutMillis("readTimeout")
   private val fetchTimeoutMillis = fetchTimeout.toTimeoutMillis("fetchTimeout")
-
-  // A fetchTimeout caps each connection attempt and each read: one that waits longer than the whole fetch may has
-  // already failed it, and disconnect() cannot end a read in progress, so the cap is what ends an abandoned fetch.
-  private val connectTimeoutMillis = connectTimeout.toTimeoutMillis("connectTimeout").withinFetchTimeout()
-  private val readTimeoutMillis = readTimeout.toTimeoutMillis("readTimeout").withinFetchTimeout()
 
   init {
     require(maxBytes >= 0) { "maxBytes must not be negative but was $maxBytes" }
   }
 
-  // This timeout in milliseconds, no longer than the fetchTimeout. In both, 0 means no timeout.
+  // This timeout in milliseconds, no longer than the fetchTimeout, so that an abandoned fetch's read always ends:
+  // disconnect() cannot end a read in progress. In both, 0 means no timeout.
   private fun Int.withinFetchTimeout(): Int =
     if (fetchTimeoutMillis == 0 || this in 1..fetchTimeoutMillis) this else fetchTimeoutMillis
 
@@ -534,8 +532,8 @@ open class UrlSource(
   override val content: String
     get() {
       val connection = URI(source).toURL().openConnection()
-      connection.connectTimeout = connectTimeoutMillis
-      connection.readTimeout = readTimeoutMillis
+      connection.connectTimeout = connectTimeoutMillis.withinFetchTimeout()
+      connection.readTimeout = readTimeoutMillis.withinFetchTimeout()
       if (connection is HttpURLConnection) connection.instanceFollowRedirects = followRedirects
       return if (fetchTimeoutMillis == 0) connection.readContent() else connection.readWithin()
     }
@@ -546,7 +544,7 @@ open class UrlSource(
   // past the deadline. Socket reads ignore interrupts, so the caller cannot simply be interrupted when it passes.
   private fun URLConnection.readWithin(): String {
     val task = FutureTask { readContent() }
-    val worker = Thread(task, "UrlSource fetch").apply { isDaemon = true }
+    val worker = Thread(task, FETCH_THREAD_NAME).apply { isDaemon = true }
     worker.start()
     return try {
       task.get(fetchTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
@@ -654,6 +652,9 @@ open class UrlSource(
 private const val PERMANENT_REDIRECT = 308
 private val REDIRECT_STATUSES = setOf(300, 301, 302, 303, 305, 307, PERMANENT_REDIRECT)
 private const val DISCONNECT_RETRY_MILLIS = 100L
+
+// The name of the thread a fetch with a fetchTimeout runs on.
+internal const val FETCH_THREAD_NAME = "UrlSource fetch"
 
 // The URL without its user info, query or fragment, any of which can hold a credential or a token.
 private fun URL.withoutSecrets() =

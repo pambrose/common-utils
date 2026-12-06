@@ -19,6 +19,7 @@
 package com.pambrose.util
 
 import com.pambrose.common.util.ContentSource
+import com.pambrose.common.util.FETCH_THREAD_NAME
 import com.pambrose.common.util.FileSource
 import com.pambrose.common.util.GitHubFile
 import com.pambrose.common.util.GitHubRepo
@@ -517,7 +518,6 @@ private fun ServerSocket.stallBody() {
       write("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx".encodeToByteArray())
       flush()
     }
-    // The client sends nothing after its request, so the read ends only when it closes the connection.
     val input = socket.getInputStream()
     val _ = runCatching { while (input.read() != -1) Unit }
   }
@@ -525,7 +525,7 @@ private fun ServerSocket.stallBody() {
 
 // The threads UrlSource runs bounded fetches on.
 private fun fetchThreads(): Set<Thread> =
-  Thread.getAllStackTraces().keys.filterTo(HashSet()) { it.name == "UrlSource fetch" }
+  Thread.getAllStackTraces().keys.filterTo(HashSet()) { it.name == FETCH_THREAD_NAME }
 
 private fun tempFileUrl(text: String): String {
   val tmp = Files.createTempFile("url-source-limits-test", ".txt").toFile()

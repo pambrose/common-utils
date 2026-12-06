@@ -68,11 +68,9 @@ object ScriptUtils {
         }
   }
 
-  // resetContext for an engine whose engine-scope bindings the library owns: it clears them first, so an engine that
-  // keeps its last context does not keep them reachable while it sits idle. The global-scope bindings are left alone,
-  // since ScriptEngineManager gives the same ones to every engine it creates.
+  // resetContext for an engine whose engine-scope bindings the library owns, which it empties first (see above).
   internal fun ScriptEngine.clearAndResetContext(nullGlobalContext: Boolean) {
-    getBindings(ENGINE_SCOPE)?.clear()
+    engineBindings.clear()
     resetContext(nullGlobalContext)
   }
 }

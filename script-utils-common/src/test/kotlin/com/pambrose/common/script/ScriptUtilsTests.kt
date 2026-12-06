@@ -61,16 +61,13 @@ class ScriptUtilsTests : StringSpec() {
 
   private fun resetContextTests() {
     "resetContext creates a fresh context" {
-      val oldBindings = SimpleBindings(mutableMapOf<String, Any>("key" to 1))
       val engine = mockk<ScriptEngine>(relaxed = true)
       every { engine.createBindings() } returns SimpleBindings()
-      every { engine.getBindings(ScriptContext.ENGINE_SCOPE) } returns oldBindings
 
       engine.resetContext()
 
       verify { engine.createBindings() }
       verify { engine.context = any() }
-      oldBindings["key"] shouldBe 1
     }
 
     "resetContext replaces the bindings in both scopes" {
@@ -105,13 +102,12 @@ class ScriptUtilsTests : StringSpec() {
     // The engine bindings may be the caller's own, or shared with other engines, so they are not its to empty.
     "resetContext leaves the engine bindings it replaces as they are" {
       val shared = SimpleBindings(mutableMapOf<String, Any>("cfg" to "config"))
-      val engines = List(2) { FakeScriptEngineFactory().scriptEngine }
-      engines.forEach { it.setBindings(shared, ScriptContext.ENGINE_SCOPE) }
+      val engine = FakeScriptEngineFactory().scriptEngine
+      engine.setBindings(shared, ScriptContext.ENGINE_SCOPE)
 
-      engines.first().resetContext()
+      engine.resetContext()
 
       shared["cfg"] shouldBe "config"
-      engines.last().eval("cfg") shouldBe "config"
     }
 
     // The Kotlin and Jython engines keep the context of their last evaluation until the next one, so the bindings a
