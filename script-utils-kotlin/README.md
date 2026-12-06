@@ -386,12 +386,13 @@ privileges, and can reach any class the host can.
   `java.io.tmpdir`, which it creates by creating a temporary file, deleting it and making a directory of the same name,
   without checking that either step worked. A local user who shares that temporary directory and wins the race owns
   the directory, and with it the unpacked application jars: they can read them, or replace the jars that scripts are
-  compiled against. Where other users share `java.io.tmpdir`, start the JVM with
-  `-Dkotlin.jsr223.experimental.resolve.dependencies.from.context.classloader=true` (or set that system property before
-  the first `KotlinScript` or `KotlinExprEvaluator` is created), which makes the factory resolve the script's
-  dependencies from the context class loader directly instead of unpacking anything; Kotlin marks this mode
-  experimental. A private `java.io.tmpdir` also closes the race. This library does not set the property for you,
-  because it changes how every Kotlin JSR-223 engine in the JVM resolves its dependencies
+  compiled against. Where other users share `java.io.tmpdir` (as they share Linux's `/tmp`), start the JVM with
+  `-Djava.io.tmpdir` set to a directory only the application's user can write, such as one with mode 700. A container
+  with no other local users, or systemd's `PrivateTmp=yes`, closes the race too, and on macOS `java.io.tmpdir` is
+  already a directory only its user can open. Running from a plain list of jars, rather than a fat jar or a WAR, avoids
+  the unpacking altogether. The `kotlin.jsr223.experimental.resolve.dependencies.from.context.classloader` system
+  property does not help: in 2.5.0 the engine compiles with the K2 REPL compiler, which unpacks the classpath that
+  property names in the same way
 - Run untrusted scripts in a separate process or JVM with a restrictive policy
 
 ## License
