@@ -5,6 +5,65 @@ Release details are sourced from [GitHub Releases](https://github.com/pambrose/c
 
 ---
 
+## v6.0.0 — 2026-12-05
+
+A major release that fixes every item of the
+[OWASP security audit of 2026-12-04](https://github.com/pambrose/common-utils/blob/master/docs/SECURITY_AUDIT_2026-12-04.md)
+and delivers what 5.x deprecated for 6.0.0. Three of the fixes change an insecure default: gRPC channels use TLS, the
+admin and metrics servers bind loopback, and content sources no longer follow redirects. It is **not binary
+compatible** with 5.x, so code compiled against 5.x must be recompiled. Code that compiles against 5.5.0 without
+deprecation warnings still compiles, apart from the source changes below.
+
+### Breaking changes
+
+- **gRPC channels default to TLS**: `GrpcDsl.channel` without a `tlsContext` verifies the server against the JVM's
+  default trust store, where it used plaintext (SA-029). A channel to a plaintext server now fails with `UNAVAILABLE`;
+  pass `tlsContext = PLAINTEXT_CONTEXT` to keep plaintext. `server()` keeps plaintext as its default.
+- **Admin and metrics servers bind loopback**: with no `host`, they listen on `127.0.0.1` instead of every interface
+  (SA-011). Set `host = "0.0.0.0"` where Prometheus or a health checker connects from another host or container.
+- **No redirects**: `UrlSource`, `GitHubFile`, `GitLabFile` and `AbstractRepo.file` throw `ProtocolException` on a 3xx
+  instead of following it (SA-002); pass `followRedirects = true` to follow redirects as before.
+- **Removed, as 5.x announced**: the 23 hidden overloads that kept older signatures linking; the empty public
+  companion objects of `VerboseCountDownLatch`, `AbstractEngine` and four services; the `genericServiceListener`
+  method that returned the mutable `ServiceListenerHelper` to Java; core-utils as a dependency of guava-utils,
+  redis-utils and zipkin-utils (declare it yourself if you use it); and json-utils' `JsonElementUtils`, so json-utils
+  no longer exports kotlin-logging.
+- **Source changes**: a service's `initBlock` passed positionally no longer compiles, since the new `filters` comes
+  before it; Java code calling a constructor or `copy` that gained a parameter passes every argument; and a
+  `RecaptchaConfig` implementation that already declares one of the new members needs `override`.
+
+### Highlights
+
+- **Security**: all 36 audit items are fixed. Among them, the admin `/healthcheck` no longer sends a failing check's
+  exception and stack trace to clients (SA-010), `Route.servlet` answers a failing servlet with an empty `500`
+  (SA-006), `toPattern` and `asRegex()` no longer backtrack catastrophically on a hostile glob (SA-001), and
+  `parseJson` errors no longer quote the input (SA-005).
+- **Authentication for the admin and metrics servers**: servlet `Filter`s in `AdminConfig.filters`,
+  `MetricsConfig.filters` or a service's `filters` run in front of every endpoint, on the Jetty and Ktor servers
+  (SA-011). The service-utils README gives a Basic-auth filter.
+- **Bounded fetches**: `fetchTimeout` and `maxBytes` on `UrlSource` and the repository sources, with
+  `java.time.Duration` forms for Java callers (SA-002).
+- **Timed script evaluation**: the script pools' timed `eval` overloads interrupt a runaway script, discard its
+  instance and refill its place (SA-017).
+- **Verified webhooks and stricter reCAPTCHA**: `ResendWebhookMsg.verifyAndDecode` checks the Svix signature before
+  decoding (SA-022), and recaptcha-utils can check the reply's hostname, v3 score and action (SA-024).
+- **Smaller additions**: `HerokuHttpsRedirect`'s `allowedHosts`, `ZipkinConfig.scheme`, redis-utils' `escapeGlob()`,
+  and default `false` values for every `MetricsConfig` exporter flag.
+- **Release and repository hardening**: publishing keeps the signing key and Central token out of long-lived daemons,
+  `make release` publishes and tags only the commit it verified, and the repository requires SHA-pinned actions,
+  protects tags and takes vulnerability reports privately (`SECURITY.md`).
+
+### Dependency bumps
+
+- Jetty 12.1.15 → 12.1.16 (jetty-utils, `api`)
+- `resend-java` 4.32.0 → 4.33.0 (email-utils, `api`), which URL-encodes contact and suppression ids in request paths
+- `minimatch` 11.0.9 → 11.0.10 in the JS toolchain (build only)
+- `ktor-server-forwarded-header` (new, tests only)
+
+**Full Changelog**: https://github.com/pambrose/common-utils/compare/5.5.0...6.0.0
+
+---
+
 ## v5.5.0 — 2026-12-02
 
 A minor release that moves to Kotlin 2.5.0 and raises vulnerable dependencies that consumers inherited. It is binary

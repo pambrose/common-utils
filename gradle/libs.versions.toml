@@ -39,7 +39,7 @@ logging = "8.0.7"
 dropwizard = "4.2.40"
 grpc = "1.86.0"
 jakartaServlet = "6.1.0"
-jetty = "12.1.15"
+jetty = "12.1.16"
 ktor = "3.6.2"
 # Tracks the tcnative that grpc pins, bumped by hand with grpc. Deliberately ahead of grpc 1.86.0's 2.0.81.Final
 # (see AGENTS.md); bring the two together again on a later grpc bump.
@@ -64,9 +64,11 @@ zipkinReporter = "3.5.3"
 guava = "33.8.0-jre"
 
 # Other
-resend = "4.32.0"
+resend = "4.33.0"
 # No module uses Jackson itself. Resend brings 2.21.6 (email-utils) and Dropwizard Metrics 2.12.7 (service-utils), both
 # with jackson-core and jackson-databind advisories, so those two modules declare both artifacts at this version.
+# It stays on the 2.22 line, nearest what Resend and Metrics are built against: Dependabot ignores Jackson's minor and
+# major updates (see dependabot.yml), so move to a newer line by hand, as when a fix exists only there.
 jackson = "2.22.4"
 # jackson-annotations has carried only the minor version since 2.20; keep it at jackson's minor.
 jacksonAnnotations = "2.22"
