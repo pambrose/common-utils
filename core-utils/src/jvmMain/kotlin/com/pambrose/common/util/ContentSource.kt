@@ -593,8 +593,8 @@ open class UrlSource(
     }
   }
 
-  // Why this 3xx response was not followed. With followRedirects true, HttpURLConnection hands back a status it follows
-  // only when the Location changes the protocol.
+  // Why this 3xx response was not followed, or that it is not a redirect at all. With followRedirects true,
+  // HttpURLConnection hands back a status it follows only when the Location changes the protocol.
   private fun HttpURLConnection.notFollowedMessage(): String {
     val status = responseCode
     val target = url.withoutSecrets()
@@ -640,11 +640,10 @@ open class UrlSource(
     IOException("Content from ${url.withoutSecrets()} is larger than $maxBytes bytes")
 }
 
-// The statuses HttpURLConnection follows, when the response names a Location that keeps the protocol (305 Use Proxy by
-// sending the request again through the proxy it names). It never follows a 308 Permanent Redirect.
-private val FOLLOWED_STATUSES = setOf(300, 301, 302, 303, 305, 307)
+// The redirect statuses. HttpURLConnection follows all but 308 Permanent Redirect when the response names a Location
+// that keeps the protocol (305 Use Proxy by sending the request again through the proxy it names).
 private const val PERMANENT_REDIRECT = 308
-private val REDIRECT_STATUSES = FOLLOWED_STATUSES + PERMANENT_REDIRECT
+private val REDIRECT_STATUSES = setOf(300, 301, 302, 303, 305, 307, PERMANENT_REDIRECT)
 private const val DISCONNECT_RETRY_MILLIS = 100L
 
 // The URL without its user info, query or fragment, any of which can hold a credential or a token.

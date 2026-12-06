@@ -328,11 +328,7 @@ class ServletRouteFailureTests : StringSpec() {
   ) : HttpServlet() {
     override fun init(config: ServletConfig) {
       if (keepConfig)
-        super.init(
-          object : ServletConfig by config {
-            override fun getServletName() = "the-wrapped-servlet"
-          },
-        )
+        super.init(KtorServletConfig("the-wrapped-servlet", config.servletContext))
     }
 
     override fun doGet(

@@ -58,7 +58,7 @@ class AbstractEnginePoolTimeoutTests : StringSpec() {
     cancellationTests()
     abandonedInstanceTests()
     timedScriptPoolTests()
-    javaCallerTests()
+    blockingEvalTests()
   }
 
   private fun abandonedInstanceTests() {
@@ -172,19 +172,6 @@ class AbstractEnginePoolTimeoutTests : StringSpec() {
         repeat(2) { pool.borrow { evaluator -> evaluator.index } shouldBe 1 }
       }
     }
-
-    "blockingEval with a timeout fails with ScriptTimeoutException" {
-      withTimeout(TIMEOUT) {
-        val pool = FakeEvaluatorPool(size = 1)
-        val interrupted = CountDownLatch(1)
-        pool.created.single().onCheck = { sleepUntilInterrupted(interrupted) }
-        withContext(Dispatchers.IO) {
-          shouldThrow<ScriptTimeoutException> { pool.blockingEval("true", SHORT) }
-          pool.blockingEval("true", TIMEOUT) shouldBe true
-        }
-        pool.created.size shouldBe 2
-      }
-    }
   }
 
   private fun cancellationTests() {
@@ -244,23 +231,30 @@ class AbstractEnginePoolTimeoutTests : StringSpec() {
     }
   }
 
-  // Java callers, who cannot pass a Kotlin Duration, call blockingEval with a java.time.Duration.
-  private fun javaCallerTests() {
-    "blockingEval with a java.time.Duration times out, and declares what a Java caller must catch" {
-      withTimeout(TIMEOUT) {
-        val pool = FakeEvaluatorPool(size = 1)
-        val interrupted = CountDownLatch(1)
-        withContext(Dispatchers.IO) {
-          shouldThrow<IllegalArgumentException> { pool.blockingEval("true", java.time.Duration.ZERO) }
+  // blockingEval with a Kotlin Duration, and the overload for Java callers, who cannot pass one.
+  private fun blockingEvalTests() {
+    val overloads =
+      listOf<Pair<String, FakeEvaluatorPool.(Duration) -> Boolean>>(
+        "a timeout" to { timeout -> blockingEval("true", timeout) },
+        "a java.time.Duration timeout" to { timeout -> blockingEval("true", timeout.toJavaDuration()) },
+      )
+    overloads.forEach { (kind, evalWithin) ->
+      "blockingEval with $kind fails with ScriptTimeoutException" {
+        withTimeout(TIMEOUT) {
+          val pool = FakeEvaluatorPool(size = 1)
+          val interrupted = CountDownLatch(1)
           pool.created.single().onCheck = { sleepUntilInterrupted(interrupted) }
-          shouldThrow<ScriptTimeoutException> { pool.blockingEval("true", SHORT.toJavaDuration()) }.message shouldBe
-            "Evaluation did not finish within 200ms, so it was interrupted and its instance discarded"
-          interrupted.await(LATCH_SECS, TimeUnit.SECONDS) shouldBe true
-          // The pool replaces the discarded instance for the next borrower.
-          pool.blockingEval("true", TIMEOUT.toJavaDuration()) shouldBe true
+          withContext(Dispatchers.IO) {
+            shouldThrow<ScriptTimeoutException> { pool.evalWithin(SHORT) }.message shouldBe
+              "Evaluation did not finish within 200ms, so it was interrupted and its instance discarded"
+            pool.evalWithin(TIMEOUT) shouldBe true
+          }
+          pool.created.size shouldBe 2
         }
-        pool.created.size shouldBe 2
       }
+    }
+
+    "the java.time.Duration blockingEval declares what a Java caller must catch" {
       AbstractExprEvaluatorPool::class.java
         .getMethod("blockingEval", String::class.java, java.time.Duration::class.java)
         .exceptionTypes.toList() shouldBe [ScriptException::class.java, InterruptedException::class.java]

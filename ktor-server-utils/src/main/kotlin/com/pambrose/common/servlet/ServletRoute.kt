@@ -60,9 +60,7 @@ private val logger = KotlinLogging.logger {}
  * `Content-Length: 0`), and with a `Content-Type` only when the servlet set a valid one. Servlet processing runs on
  * [kotlinx.coroutines.Dispatchers.IO]. The servlet's `destroy()` is called when the application stops.
  *
- * Log lines name the servlet by the name in the config it keeps once initialized: its class name, unless it keeps a
- * config named otherwise, as service-utils' filter wrapper does with the name of the servlet it wraps. A servlet that
- * keeps no config is named by its class.
+ * Log lines name the servlet by the name in the config it keeps once initialized, or by its class when it keeps none.
  *
  * When the servlet throws (a [kotlinx.coroutines.CancellationException] included), or sets a header name or value that
  * HTTP does not allow (one holding CR or LF, for example, in any header or in the content type), the client gets a
@@ -151,9 +149,9 @@ private suspend fun ApplicationCall.respondServletResponse(
     }
   // Every header is checked before any is set, so a failure leaves none of them on the 500 sent instead. Ktor would
   // reject the content type only once the response is committed, when it can no longer send anything at all.
-  headers.forEach { (name, value) -> checkHeader(servletName, name, value) }
+  headers.forEach { (name, value) -> checkHeader(name, value) }
   if (declaredType != null)
-    checkHeader(servletName, HttpHeaders.ContentType, declaredType.toString())
+    checkHeader(HttpHeaders.ContentType, declaredType.toString())
   headers.forEach { (name, value) -> response.headers.append(name, value) }
   val status = HttpStatusCode.fromValue(servletResponse.status)
   when {
@@ -179,19 +177,18 @@ private suspend fun ApplicationCall.respondServletResponse(
   }
 }
 
-// Fails when Ktor would reject the header [name] or its [value], set by the servlet named [servletName], as it does one
-// holding a control character such as CR or LF. Ktor's own exception quotes the value, which can hold request input (a
-// location passed to sendRedirect, for example), so the message names the header but leaves out the value.
+// Fails when Ktor would reject the header [name] or its [value], as it does one holding a control character such as CR
+// or LF. Ktor's own exception quotes the value, which can hold request input (a location passed to sendRedirect, for
+// example), so the message names the header but leaves out the value. The failure is logged under the servlet's name.
 private fun checkHeader(
-  servletName: String,
   name: String,
   value: String,
 ) {
   check(runCatching { HttpHeaders.checkHeaderName(name) }.isSuccess) {
-    "Servlet $servletName set a header name that HTTP does not allow"
+    "The servlet set a header name that HTTP does not allow"
   }
   check(runCatching { HttpHeaders.checkHeaderValue(value) }.isSuccess) {
-    "Servlet $servletName set a value that HTTP does not allow for the $name header"
+    "The servlet set a value that HTTP does not allow for the $name header"
   }
 }
 

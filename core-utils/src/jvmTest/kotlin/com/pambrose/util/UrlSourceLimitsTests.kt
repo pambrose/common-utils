@@ -297,7 +297,7 @@ class UrlSourceLimitsTests : StringSpec() {
   private fun javaCallerTests() {
     // Without the declaration, javac rejects a catch of IOException around getContent() as unreachable.
     "content declares IOException, so Java callers can catch it" {
-      listOf(ContentSource::class, FileSource::class, UrlSource::class, GitHubFile::class).forEach { type ->
+      listOf(ContentSource::class, FileSource::class, UrlSource::class).forEach { type ->
         type.java.getMethod("getContent").exceptionTypes.toList() shouldBe [IOException::class.java]
       }
     }

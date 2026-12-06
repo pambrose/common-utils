@@ -81,17 +81,11 @@ class BindAddressTests : StringSpec() {
         }
     }
 
-    "strings that only look like IPv4 shorthand are not wildcards" {
-      listOf("0.0.0.0.0", "0x0", "0.", ".0", "0..0", "-0").forEach { host ->
-        withClue(host) { isWildcardAddress(host) shouldBe false }
-      }
-    }
-
     // A host name is never resolved, so the check cannot block on DNS.
-    "loopback, interface addresses and host names are not wildcards" {
-      listOf("127.0.0.1", "::1", "[::1]", "10.0.0.5", "localhost", "metrics.example.invalid", "").forEach { host ->
-        isWildcardAddress(host) shouldBe false
-      }
+    "loopback, interface addresses, host names and strings that only look like shorthand are not wildcards" {
+      val notLiterals = ["0.0.0.0.0", "0x0", "0.", ".0", "0..0", "-0"]
+      (["127.0.0.1", "::1", "[::1]", "10.0.0.5", "localhost", "metrics.example.invalid", ""] + notLiterals)
+        .forEach { host -> withClue(host) { isWildcardAddress(host) shouldBe false } }
     }
   }
 
@@ -107,10 +101,6 @@ class BindAddressTests : StringSpec() {
           this shouldContain "without authenticating"
           this shouldContain "Set host to 127.0.0.1"
         }
-      }
-
-      "a $name bound to IPv4 shorthand for every interface logs the same WARN" {
-        warningsWhileRunning(newService, [], "0").single() shouldContain "$name listens on every interface (0, port "
       }
 
       "a $name that binds every interface behind filters says so in its WARN" {

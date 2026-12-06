@@ -36,19 +36,14 @@ internal fun bindHost(host: String?): String = host ?: DEFAULT_HOST
  */
 internal fun isWildcardAddress(host: String): Boolean {
   val literal = host.removeSurrounding("[", "]")
-  return isZeroIpv4Shorthand(literal) ||
+  return ZERO_IPV4_SHORTHAND.matches(literal) ||
     (InetAddresses.isInetAddress(literal) && InetAddresses.forString(literal).isAnyLocalAddress)
 }
 
 // The servers resolve their host with InetAddress, which reads an IPv4 literal of one to four decimal parts (as
 // inet_aton does) and a part with leading zeros as decimal, so it reads "0", "0.0" and "000.000.000.000" as 0.0.0.0.
 // Guava accepts only four parts, none with a leading zero.
-private fun isZeroIpv4Shorthand(literal: String): Boolean {
-  val parts = literal.split('.')
-  return parts.size <= IPV4_PARTS && parts.all { part -> part.isNotEmpty() && part.all { it == '0' } }
-}
-
-private const val IPV4_PARTS = 4
+private val ZERO_IPV4_SHORTHAND = Regex("""0+(\.0+){0,3}""")
 
 /**
  * Logs a WARN when [service], listening on [port] of [host] behind [filters], binds every interface, since its
