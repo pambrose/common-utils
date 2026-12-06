@@ -33,8 +33,9 @@ Run `make help` for a self-documenting list of every target.
   check
 - `make smoke-test` - Publish locally (into `build/ci-m2`, not `~/.m2`) and run the `smoke-test/` consumer build
   against it; see "Published-artifact smoke test" below
-- `./gradlew test jvmTest -PtestJdk=25` - Run every JVM test on another JDK (here 25) than the 17 toolchain that
-  compiles them, as the Weekly workflow does for 21 and 25
+- `make test-jdks` - Run every JVM test on JDK 21 and then 25 (the Makefile's `TEST_JDKS`, which matches the Weekly
+  workflow's `newer-jdk` matrix) rather than the 17 toolchain that compiles them. It reruns only the test tasks
+- `./gradlew test jvmTest -PtestJdk=25` - Run every JVM test on one other JDK (here 25)
 - `./gradlew test` - Run all JVM-module tests
 - `./gradlew :MODULE_NAME:test` - Run tests for a JVM module (e.g., `./gradlew :redis-utils:test`)
 - `./gradlew :MODULE_NAME:test --tests "ClassName"` - Run a specific test class in a JVM module

@@ -1,5 +1,5 @@
-.PHONY: default help clean stop build lint detekt zizmor actionlint smoke-test ci refresh tests tree depends versions \
-	versions-all kdocs \
+.PHONY: default help clean stop build lint detekt zizmor actionlint smoke-test ci refresh tests test-jdks tree depends \
+	versions versions-all kdocs \
 	coverage coverage-html coverage-xml coverage-log coverage-verify coverage-open coverage-packages \
 	coverage-modules coverage-clean mutation abi-check abi-update \
 	publish-local publish-local-snapshot publish-snapshot publish-maven-central upgrade-wrapper \
@@ -33,6 +33,9 @@ RELEASE_VERSION_FILES := README.md llms.txt
 # should wait for, means updating this list. The Dependencies and Weekly workflows' jobs are not on it: they gate no
 # release by having run, though a failed one, like any failed check on HEAD, still stops release-check.
 RELEASE_REQUIRED_JOBS := test.yml/test;test.yml/native-apple;test.yml/native-windows;kdocs.yml/kdocs;zizmor.yml/zizmor;actionlint.yml/actionlint
+# The JDKs `make test-jdks` runs the JVM tests on, besides the 17 toolchain that compiles them. Keep it in step with the
+# Weekly workflow's newer-jdk matrix.
+TEST_JDKS := 21 25
 # The actionlint release `make actionlint`, and through it the actionlint workflow, runs. Dependabot doesn't see it, so
 # bump it by hand.
 ACTIONLINT_VERSION := v1.7.12
@@ -209,6 +212,13 @@ refresh: ## Refresh dependencies and re-run dependencyUpdates
 
 tests: ## Run lint and tests (./gradlew --rerun-tasks check)
 	./gradlew --rerun-tasks check
+
+# --rerun on each test task reruns the tests on every JDK without recompiling anything.
+test-jdks: ## Run the JVM tests on each JDK in TEST_JDKS (21 and 25), as the Weekly workflow does
+	@for jdk in $(TEST_JDKS); do \
+		echo "Running the JVM tests on JDK $$jdk"; \
+		./gradlew test --rerun jvmTest --rerun -PtestJdk=$$jdk || exit 1; \
+	done
 
 tree: ## Show dependency tree (quiet)
 	./gradlew -q dependencies
