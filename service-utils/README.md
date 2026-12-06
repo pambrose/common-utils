@@ -451,11 +451,11 @@ their ports can read:
 
 Since 6.0.0, a server whose `host` is `null` (the default on `AdminConfig`, `MetricsConfig` and the three services)
 binds `127.0.0.1`, so only clients on the same host can connect. Before 6.0.0 it bound every interface. To accept
-connections from other hosts, set `host` to `"0.0.0.0"` (every IPv4 interface, and on most systems IPv6 too) or
-`"::"`, or to the address of one interface. In a container, a Prometheus server or load balancer outside the
-container needs one of these. A server that binds a wildcard address logs a WARN each time it starts, naming the
-address and port and whether it has filters; raise that logger's level (the service's class, such as
-`com.pambrose.common.service.MetricsService`) to silence it.
+connections from other hosts, set `host` to `"0.0.0.0"` (every IPv4 interface, and on most systems IPv6 too) or `"::"`,
+or to the address of one interface. In a container, a Prometheus server or load balancer outside the container needs one
+of these. A server that binds a wildcard address, including IPv4 shorthand the JDK reads as `0.0.0.0`, such as `"0"`,
+logs a WARN each time it starts, naming the address and port and whether it has filters; raise that logger's level (the
+service's class, such as `com.pambrose.common.service.MetricsService`) to silence it.
 
 ### Requiring Authentication
 

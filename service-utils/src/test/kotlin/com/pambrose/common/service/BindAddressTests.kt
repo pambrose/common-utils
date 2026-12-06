@@ -20,6 +20,7 @@ package com.pambrose.common.service
 
 import ch.qos.logback.classic.Level
 import com.pambrose.common.concurrent.GenericIdleService
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
@@ -28,6 +29,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import jakarta.servlet.Filter
+import java.net.InetAddress
 
 private const val EVERY_INTERFACE = "0.0.0.0"
 
@@ -65,8 +67,23 @@ class BindAddressTests : StringSpec() {
     }
 
     "the wildcard addresses of both IP versions are recognized in every spelling" {
-      listOf(EVERY_INTERFACE, "::", "[::]", "0:0:0:0:0:0:0:0", "::0").forEach { host ->
+      listOf(EVERY_INTERFACE, "::", "[::]", "0:0:0:0:0:0:0:0", "::0", "::ffff:0.0.0.0").forEach { host ->
         isWildcardAddress(host) shouldBe true
+      }
+    }
+
+    // The servers resolve their host with InetAddress, which reads IPv4 literals of fewer than four parts, and parts
+    // with leading zeros, that Guava rejects. Each of these is a literal, so InetAddress resolves none through DNS.
+    "IPv4 shorthand is a wildcard exactly when InetAddress reads it as 0.0.0.0" {
+      listOf("0", "00", "0.0", "0.0.0", "0.00.0", "000.000.000.000", "1", "0.1", "127.1", "10.0.5", "0.0.0.1")
+        .forEach { host ->
+          withClue(host) { isWildcardAddress(host) shouldBe InetAddress.getByName(host).isAnyLocalAddress }
+        }
+    }
+
+    "strings that only look like IPv4 shorthand are not wildcards" {
+      listOf("0.0.0.0.0", "0x0", "0.", ".0", "0..0", "-0").forEach { host ->
+        withClue(host) { isWildcardAddress(host) shouldBe false }
       }
     }
 
@@ -90,6 +107,10 @@ class BindAddressTests : StringSpec() {
           this shouldContain "without authenticating"
           this shouldContain "Set host to 127.0.0.1"
         }
+      }
+
+      "a $name bound to IPv4 shorthand for every interface logs the same WARN" {
+        warningsWhileRunning(newService, [], "0").single() shouldContain "$name listens on every interface (0, port "
       }
 
       "a $name that binds every interface behind filters says so in its WARN" {

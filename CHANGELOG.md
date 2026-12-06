@@ -2,7 +2,7 @@
 
 All notable changes to Common Utils are documented in this file.
 
-## [6.0.0] - 2026-12-05
+## [6.0.0] - 2026-12-06
 
 This major release fixes every item of the
 [OWASP security audit of 2026-12-04](docs/SECURITY_AUDIT_2026-12-04.md), and three of the fixes change an insecure
@@ -32,6 +32,10 @@ deprecation warnings still compiles, apart from the source changes listed below.
   - A `RecaptchaConfig` implementation that already declares `recaptchaExpectedHostnames`, `recaptchaMinScore` or
     `recaptchaExpectedAction` needs `override`, and a strict MockK mock of it passed to `validateRecaptcha` must stub
     them.
+  - core-utils' `ContentSource.content` declares `IOException` (`@Throws`), on the interface and on `FileSource` and
+    `UrlSource`, so Java code calling `getContent()` must catch or declare it. Without the declaration, Java could
+    not catch the `IOException`s it throws, since `javac` rejects a `catch` of a checked exception that the call does
+    not declare.
 - Removed, as 5.x announced for 6.0.0 (binary incompatible):
   - The 23 hidden overloads that kept older signatures linking for code compiled against earlier releases. No source
     could call them. They are the constructors and `copy` methods of service-utils' `AdminConfig`, `MetricsConfig`
@@ -94,7 +98,8 @@ Phases 2 to 4, besides the three new defaults above:
   Servlet `Filter`s given in `AdminConfig.filters` or `MetricsConfig.filters` (or a service's `filters`) now run in
   front of every endpoint, on the Jetty servers and on the Ktor admin server. The README explains what each endpoint
   reveals and gives a Basic-auth filter, which the tests run against every server. A server bound to a wildcard
-  address logs a WARN when it starts.
+  address logs a WARN when it starts, whether the address is spelled `0.0.0.0`, `::` or as IPv4 shorthand the JDK
+  reads as `0.0.0.0`, such as `0`.
 - service-utils' `ZipkinConfig` gains `scheme`, so spans, which often carry URLs, SQL and user ids, can go to an HTTPS
   collector (SA-013).
 - ktor-server-utils' `HerokuHttpsRedirect` without `host` redirects to the request's host, which Ktor's
@@ -104,7 +109,8 @@ Phases 2 to 4, besides the three new defaults above:
   DEBUG and TRACE lines no longer log query strings, which can carry reset or signing tokens (SA-009).
 - core-utils' `UrlSource` (and the repository sources) can bound a fetch: `fetchTimeout` limits the whole fetch, which
   `readTimeout` only did per read, and `maxBytes` the body, which was read whole (SA-002). Both stay unbounded by
-  default; set them for untrusted URLs.
+  default; set them for untrusted URLs. A caller interrupted while it waits for a bounded fetch abandons it and gets
+  an `InterruptedIOException`, with its interrupt status still set.
 - core-utils' `maskUrlCredentials()` also masks `password=` in query parameters and in `;`-separated JDBC properties,
   and its README no longer claims every connection string is safe to log after it (SA-003).
 - guava-utils' `unzip(maxBytes)` enforces `maxBytes` on input without a gzip header too, as its KDoc promised (SA-015).
@@ -147,10 +153,10 @@ Phases 2 to 4, besides the three new defaults above:
 - service-utils: `AdminConfig.filters`, `MetricsConfig.filters`, a `filters` parameter on `ServletService`,
   `MetricsService` and `KtorServletService`, and `ZipkinConfig.scheme`. `MetricsConfig`'s six original exporter
   flags default to `false`, like the three added in 5.1.0, so a config names only the exporters it turns on.
-- script-utils-common: `eval(expr, timeout)` and `blockingEval(expr, timeout)` on the expression-evaluator pools,
-  `eval(timeout) { }` on the script pools, a protected `withInstance(timeout, block)`, `ScriptTimeoutException` (a
-  `ScriptException`), and protected `AbstractEngine(ScriptEngine)` and `AbstractScript(ScriptEngine, Boolean)`
-  constructors.
+- script-utils-common: `eval(expr, timeout)` and `blockingEval(expr, timeout)` on the expression-evaluator pools, with a
+  `blockingEval` overload taking a `java.time.Duration` for Java callers, `eval(timeout) { }` on the script pools, a
+  protected `withInstance(timeout, block)`, `ScriptTimeoutException` (a `ScriptException`), and protected
+  `AbstractEngine(ScriptEngine)` and `AbstractScript(ScriptEngine, Boolean)` constructors.
 - email-utils: `ResendWebhookMsg.verifyAndDecode(rawBody, headers, secret)`, taking Ktor `Headers` or a `Map`.
 - recaptcha-utils: `RecaptchaConfig.recaptchaExpectedHostnames`, `recaptchaMinScore` and `recaptchaExpectedAction`
   (members with default bodies, off by default), and `RecaptchaService.checkRecaptchaConfig(config)`, which logs the
@@ -168,7 +174,8 @@ Phases 2 to 4, besides the three new defaults above:
   rather than on every scrape (SA-014).
 - ktor-server-utils: since `Route.servlet` answers servlet failures itself, a `StatusPages` exception handler no
   longer sees them (a status handler for `500` still runs). They are logged by `com.pambrose.common.servlet` rather
-  than Ktor's application logger, at ERROR, a servlet's `IOException` included, which Ktor logged at DEBUG. A
+  than Ktor's application logger, at ERROR, a servlet's `IOException` included, which Ktor logged at DEBUG. They name
+  the servlet by the name in the config it keeps, which is its class name unless it keeps a config named otherwise. A
   `CancellationException` the servlet throws while its call is active gets the same bare `500`; one from the call's
   own cancellation still propagates.
 - core-utils: `toPattern`'s text changes whenever a segment sits between two `*`s, and a run of `*`s is written once
@@ -179,10 +186,11 @@ Phases 2 to 4, besides the three new defaults above:
   token in double quotes. `JsonDefaults.json` keeps kotlinx's default, so a consumer decoding with it still gets the
   input in its errors.
 - redis-utils: a malformed URL that got the port or protocol message may now get the new one instead.
-- core-utils: with `followRedirects = true`, a redirect between http and https, which `HttpURLConnection` never
-  follows, throws `ProtocolException` instead of returning the redirect page as content. For an HTTP error status,
-  `content` throws a chained copy of the JDK's exception, with the same type and message. `maskUrlCredentials()` scans
-  the string once, where many URLs without credentials made it quadratic.
+- core-utils: with `followRedirects = true`, a redirect `HttpURLConnection` never follows (one between http and https,
+  or a 308) throws `ProtocolException` instead of returning the redirect page as content, and so does any other 3xx
+  response, such as a 304 or one without a `Location`, whose message says it is neither content nor a redirect. For an
+  HTTP error status, `content` throws a chained copy of the JDK's exception, with the same type and message.
+  `maskUrlCredentials()` scans the string once, where many URLs without credentials made it quadratic.
 - guava-utils: `unzip(maxBytes)` throws `IllegalArgumentException` for input without a gzip header that is larger than
   `maxBytes`, which it returned whole.
 - ktor-server-utils: `HerokuHttpsRedirect`'s DEBUG and TRACE lines are worded differently, naming the path and the
@@ -190,8 +198,7 @@ Phases 2 to 4, besides the three new defaults above:
   name or IP literal.
 - service-utils: a Jetty admin or metrics server whose start fails is stopped, so the filters that started are
   destroyed. The configs' `equals` and `toString` include `filters` and `scheme`. On the Ktor admin server, filters
-  cover the built-in and `servletInit` servlets but not routes added in `initKtor`, and the servlet bridge's log lines
-  name `FilteredServlet` rather than the servlet's class.
+  cover the built-in and `servletInit` servlets but not routes added in `initKtor`.
 - script-utils: a pool calls the factory given to `populate` again to replace an instance whose reset threw or whose
   timed evaluation was abandoned, and a factory failure reaches the borrower who takes the empty place. `isEmpty` is
   true only while every place is borrowed. `JavaScript` builds its engine directly rather than looking it up by the

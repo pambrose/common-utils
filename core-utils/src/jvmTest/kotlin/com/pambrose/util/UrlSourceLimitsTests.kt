@@ -18,6 +18,8 @@
 
 package com.pambrose.util
 
+import com.pambrose.common.util.ContentSource
+import com.pambrose.common.util.FileSource
 import com.pambrose.common.util.GitHubFile
 import com.pambrose.common.util.GitHubRepo
 import com.pambrose.common.util.GitLabFile
@@ -35,6 +37,7 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ProtocolException
@@ -45,6 +48,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -60,6 +64,7 @@ import kotlinx.coroutines.delay
 class UrlSourceLimitsTests : StringSpec() {
   init {
     redirectTests()
+    otherStatusTests()
     repositoryRedirectTests()
     maxBytesTests()
     fetchTimeoutTests()
@@ -101,7 +106,36 @@ class UrlSourceLimitsTests : StringSpec() {
           UrlSource("$target/to-https", followRedirects = true).content
         }.message shouldBe
           "HTTP 301 redirect from $target/to-https was not followed: HttpURLConnection does not follow a redirect " +
-          "between http and https"
+          "that changes the protocol, such as from http to https"
+      }
+    }
+  }
+
+  // A 3xx response is never content, so each fails, but only a redirect's message may blame followRedirects.
+  private fun otherStatusTests() {
+    "a 308 redirect, which HttpURLConnection never follows, fails the same way with either setting" {
+      withServers { target, internalHits ->
+        listOf(false, true).forEach { follow ->
+          shouldThrow<ProtocolException> {
+            UrlSource("$target/permanent", followRedirects = follow).content
+          }.message shouldBe
+            "HTTP 308 redirect from $target/permanent was not followed: HttpURLConnection does not follow a 308 " +
+            "redirect"
+        }
+        internalHits.load() shouldBe 0
+      }
+    }
+
+    "a 3xx response that is not a redirect fails as neither content nor a redirect, with either setting" {
+      withServers { target, internalHits ->
+        listOf("not-modified" to 304, "no-location" to 300, "unknown-3xx" to 399).forEach { (path, status) ->
+          listOf(false, true).forEach { follow ->
+            shouldThrow<ProtocolException> {
+              UrlSource("$target/$path", followRedirects = follow).content
+            }.message shouldBe "HTTP $status response from $target/$path is neither content nor a redirect"
+          }
+        }
+        internalHits.load() shouldBe 0
       }
     }
   }
@@ -234,26 +268,40 @@ class UrlSourceLimitsTests : StringSpec() {
       }
     }
 
-    "waiting for a fetch with a fetchTimeout can be interrupted" {
+    // An IOException, like every failure of content, so a Java caller catches it; the interrupt status stays set.
+    "waiting for a fetch with a fetchTimeout can be interrupted, which fails with an InterruptedIOException" {
       // Nothing accepts the connection, so the request waits in the backlog for a reply that never comes.
       ServerSocket(0, 0, LOOPBACK).use { listener ->
         val failure = AtomicReference<Throwable?>(null)
+        val stillInterrupted = AtomicBoolean(false)
         val caller =
           thread {
             val error = runCatching { UrlSource(listener.url, fetchTimeout = 10.seconds).content }.exceptionOrNull()
+            stillInterrupted.store(Thread.currentThread().isInterrupted)
             failure.store(error)
           }
         delay(200.milliseconds)
         caller.interrupt()
         caller.join(2_000)
         caller.isAlive shouldBe false
-        failure.load().shouldBeInstanceOf<InterruptedException>()
+        failure.load().shouldBeInstanceOf<InterruptedIOException>().apply {
+          message shouldBe "Fetching ${listener.url} was interrupted"
+          cause.shouldBeInstanceOf<InterruptedException>()
+        }
+        stillInterrupted.load() shouldBe true
       }
     }
   }
 
   // Java callers, which cannot pass the Kotlin Duration parameters, use the java.time.Duration constructor.
   private fun javaCallerTests() {
+    // Without the declaration, javac rejects a catch of IOException around getContent() as unreachable.
+    "content declares IOException, so Java callers can catch it" {
+      listOf(ContentSource::class, FileSource::class, UrlSource::class, GitHubFile::class).forEach { type ->
+        type.java.getMethod("getContent").exceptionTypes.toList() shouldBe [IOException::class.java]
+      }
+    }
+
     "Java callers can set every limit" {
       withServers { target, _ ->
         val oneSecond = java.time.Duration.ofSeconds(1)
@@ -319,6 +367,24 @@ class UrlSourceLimitsTests : StringSpec() {
 
       "/to-https" -> {
         redirect(301, "https://127.0.0.1:1/x")
+      }
+
+      "/permanent" -> {
+        redirect(308, "$internalUrl/admin")
+      }
+
+      "/not-modified" -> {
+        responseHeaders.add("Location", "$internalUrl/admin")
+        // A 304 carries no body, which -1 asks for.
+        sendResponseHeaders(304, -1)
+      }
+
+      "/no-location" -> {
+        respond(300, "choices")
+      }
+
+      "/unknown-3xx" -> {
+        redirect(399, "$internalUrl/admin")
       }
 
       "/big", "/raw/owner/repo/main/big", "/owner/repo/-/raw/main/big" -> {

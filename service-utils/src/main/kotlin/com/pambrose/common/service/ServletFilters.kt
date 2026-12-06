@@ -102,11 +102,13 @@ private class FilteredServlet(
   @Transient private val filters: ServletFilters,
 ) : HttpServlet() {
   override fun init(config: ServletConfig) {
-    super.init(config)
+    // The config is named after this wrapper's class. The servlet gets its own name, as it would unwrapped, and so does
+    // the wrapper, so that ktor-server-utils' servlet bridge, which logs the wrapper's name, names the servlet.
+    val named = RenamedServletConfig(servlet.javaClass.name, config)
+    super.init(named)
     filters.acquire(config.servletContext)
     try {
-      // The config is named after this wrapper's class; the servlet gets its own name, as it would unwrapped.
-      servlet.init(RenamedServletConfig(servlet.javaClass.name, config))
+      servlet.init(named)
     } catch (e: Throwable) {
       runCatching { filters.release() }.exceptionOrNull()?.let(e::addSuppressed)
       throw e

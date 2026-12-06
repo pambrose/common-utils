@@ -380,14 +380,16 @@ negative timeout or `maxBytes` throws `IllegalArgumentException` when the source
 - **Redirects** are not followed unless `followRedirects = true` (since 6.0.0; earlier releases followed them to any
   host). `content` throws a `java.net.ProtocolException` naming the 3xx status instead, rather than returning the
   redirect's own page, so a redirect cannot take a URL you validated to an internal host. With
-  `followRedirects = true`, `HttpURLConnection` follows redirects that keep the protocol, and one between `http` and
-  `https`, which it never follows, fails the same way.
+  `followRedirects = true`, `HttpURLConnection` follows redirects that keep the protocol, except a `308`, and one it
+  does not follow, between `http` and `https` or with the status 308, fails the same way. So does any other 3xx
+  response, such as a `304` or one without a `Location`, which is not content.
 - **`connectTimeout` and `readTimeout`** bound each connection attempt and each read, not the whole fetch: a server
   that sends a byte now and then keeps a fetch going indefinitely.
-- **`fetchTimeout`** bounds the whole fetch (none by default). The fetch then runs on a daemon thread of its own:
-  when the deadline passes, `content` throws `java.net.SocketTimeoutException` and the fetch is abandoned, its
-  connection closed, and interrupting the caller makes `content` throw `InterruptedException`. A fetch abandoned in
-  the middle of a read stops when that read returns, so keep `readTimeout` finite.
+- **`fetchTimeout`** bounds the whole fetch (none by default). The fetch then runs on a daemon thread of its own: when
+  the deadline passes, `content` throws `java.net.SocketTimeoutException` and the fetch is abandoned, its connection
+  closed. Interrupting the caller abandons the fetch too, and `content` throws `java.io.InterruptedIOException`, with
+  the caller's interrupt status still set. A fetch abandoned in the middle of a read stops when that read returns, so
+  keep `readTimeout` finite.
 - **`maxBytes`** bounds the body (no limit by default): a larger body, or a `Content-Length` announcing one, makes
   `content` throw an `IOException` instead of reading it all into memory. An error status still throws what
   `HttpURLConnection` throws for it, such as `FileNotFoundException` for a 404.

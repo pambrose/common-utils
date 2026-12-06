@@ -29,14 +29,26 @@ internal const val DEFAULT_HOST = "127.0.0.1"
 internal fun bindHost(host: String?): String = host ?: DEFAULT_HOST
 
 /**
- * Whether [host] is a wildcard address, such as `0.0.0.0` or `::` (bracketed or not), which binds every interface.
+ * Whether [host] is a wildcard address, such as `0.0.0.0` or `::` (bracketed or not), which binds every interface. The
+ * IPv4 shorthand that the JDK reads as `0.0.0.0`, such as `0`, `0.0` or `000.000.000.000`, counts too.
  *
  * Only IP literals are recognized: a host name is never resolved, so the check cannot block on DNS.
  */
 internal fun isWildcardAddress(host: String): Boolean {
   val literal = host.removeSurrounding("[", "]")
-  return InetAddresses.isInetAddress(literal) && InetAddresses.forString(literal).isAnyLocalAddress
+  return isZeroIpv4Shorthand(literal) ||
+    (InetAddresses.isInetAddress(literal) && InetAddresses.forString(literal).isAnyLocalAddress)
 }
+
+// The servers resolve their host with InetAddress, which reads an IPv4 literal of one to four decimal parts (as
+// inet_aton does) and a part with leading zeros as decimal, so it reads "0", "0.0" and "000.000.000.000" as 0.0.0.0.
+// Guava accepts only four parts, none with a leading zero.
+private fun isZeroIpv4Shorthand(literal: String): Boolean {
+  val parts = literal.split('.')
+  return parts.size <= IPV4_PARTS && parts.all { part -> part.isNotEmpty() && part.all { it == '0' } }
+}
+
+private const val IPV4_PARTS = 4
 
 /**
  * Logs a WARN when [service], listening on [port] of [host] behind [filters], binds every interface, since its

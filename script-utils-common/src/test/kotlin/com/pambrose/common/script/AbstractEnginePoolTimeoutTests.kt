@@ -23,15 +23,18 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.script.ScriptException
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.thread
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlin.time.measureTime
+import kotlin.time.toJavaDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,6 +58,7 @@ class AbstractEnginePoolTimeoutTests : StringSpec() {
     cancellationTests()
     abandonedInstanceTests()
     timedScriptPoolTests()
+    javaCallerTests()
   }
 
   private fun abandonedInstanceTests() {
@@ -237,6 +241,50 @@ class AbstractEnginePoolTimeoutTests : StringSpec() {
         } shouldBe 1
         (pool.eval { this } === first) shouldBe false
       }
+    }
+  }
+
+  // Java callers, who cannot pass a Kotlin Duration, call blockingEval with a java.time.Duration.
+  private fun javaCallerTests() {
+    "blockingEval with a java.time.Duration times out, and declares what a Java caller must catch" {
+      withTimeout(TIMEOUT) {
+        val pool = FakeEvaluatorPool(size = 1)
+        val interrupted = CountDownLatch(1)
+        withContext(Dispatchers.IO) {
+          shouldThrow<IllegalArgumentException> { pool.blockingEval("true", java.time.Duration.ZERO) }
+          pool.created.single().onCheck = { sleepUntilInterrupted(interrupted) }
+          shouldThrow<ScriptTimeoutException> { pool.blockingEval("true", SHORT.toJavaDuration()) }.message shouldBe
+            "Evaluation did not finish within 200ms, so it was interrupted and its instance discarded"
+          interrupted.await(LATCH_SECS, TimeUnit.SECONDS) shouldBe true
+          // The pool replaces the discarded instance for the next borrower.
+          pool.blockingEval("true", TIMEOUT.toJavaDuration()) shouldBe true
+        }
+        pool.created.size shouldBe 2
+      }
+      AbstractExprEvaluatorPool::class.java
+        .getMethod("blockingEval", String::class.java, java.time.Duration::class.java)
+        .exceptionTypes.toList() shouldBe [ScriptException::class.java, InterruptedException::class.java]
+    }
+
+    "interrupting a Java-style blockingEval caller throws InterruptedException and stops the evaluation" {
+      val pool = FakeEvaluatorPool(size = 1)
+      val started = CountDownLatch(1)
+      val interrupted = CountDownLatch(1)
+      pool.created.single().onCheck = {
+        started.countDown()
+        sleepUntilInterrupted(interrupted)
+      }
+      val failure = AtomicReference<Throwable?>(null)
+      val caller =
+        thread {
+          failure.store(runCatching { pool.blockingEval("true", TIMEOUT.toJavaDuration()) }.exceptionOrNull())
+        }
+      started.await(LATCH_SECS, TimeUnit.SECONDS) shouldBe true
+      caller.interrupt()
+      caller.join(MAX_ELAPSED.inWholeMilliseconds)
+      caller.isAlive shouldBe false
+      failure.load().shouldBeInstanceOf<InterruptedException>()
+      interrupted.await(LATCH_SECS, TimeUnit.SECONDS) shouldBe true
     }
   }
 

@@ -18,7 +18,8 @@ and context resets, fixed-size pools of those engines, and a best-effort guard a
 - **`AbstractScriptPool`**: a pool of `AbstractScript` instances, reset with `resetForReuse` on return
 - **`AbstractExprEvaluatorPool`**: a pool of evaluators, with `eval` and `blockingEval`
 - **Timed evaluations**: `eval(expr, timeout)`, `blockingEval(expr, timeout)` and `eval(timeout) { }` run the script on
-  a thread of their own, interrupt it when the timeout expires, and replace its instance (`ScriptTimeoutException`)
+  a thread of their own, interrupt it when the timeout expires, and replace its instance (`ScriptTimeoutException`).
+  Java callers pass `blockingEval` a `java.time.Duration`
 
 ### Utilities
 
