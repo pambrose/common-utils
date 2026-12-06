@@ -3,7 +3,7 @@
 	coverage coverage-html coverage-xml coverage-log coverage-verify coverage-open coverage-packages \
 	coverage-modules coverage-clean mutation abi-check abi-update \
 	publish-local publish-local-snapshot publish-snapshot publish-maven-central upgrade-wrapper \
-	release release-check _confirm-release release-tag \
+	release release-check _confirm-release release-tag release-promote \
 	_check-gpg-env _check-maven-central-env _require-version _require-gradle-version
 
 VERSION := $(shell sed -n 's/^version=\(.*\)/\1/p' gradle.properties)
@@ -11,8 +11,13 @@ GRADLE_VERSION := $(shell sed -n 's/^gradle-wrapper = "\(.*\)"/\1/p' gradle/libs
 # VERSION with its dots escaped, for the extended regexes release-check matches it with
 VERSION_RE := $(subst .,\.,$(VERSION))
 
-# `make release` publishes only from a clean, up-to-date checkout of this branch whose GitHub CI has passed.
-RELEASE_BRANCH ?= master
+# `make release` publishes only from a clean, up-to-date checkout of this branch whose GitHub CI has passed: develop,
+# where pull requests go, or master for a hotfix (AGENTS.md's Branches).
+RELEASE_BRANCH ?= develop
+# The default branch, which holds the last release: GitHub shows it to visitors, the KDocs workflow deploys from it,
+# and Dependabot reads its configuration there and raises its alerts against its dependencies. make release
+# fast-forwards it to the release (release-promote), and nothing else moves it but a hotfix.
+RELEASED_BRANCH := master
 # The artifacts every release publishes to Maven Central, as com.pambrose.common-utils:<artifact>, at one version: every
 # module settings.gradle.kts includes, the BOM among them, and the -jvm artifact of each module in the root build
 # script's kmpModuleNames. Both lists are read from those files, so adding or removing a module needs no change here.
@@ -87,9 +92,10 @@ PUBLISH_GRADLE_OPTS := --no-daemon --no-configuration-cache -Pkotlin.compiler.ex
 	"-Dorg.gradle.jvmargs=$(PUBLISH_JVMARGS)"
 
 # The commit a release publishes and tags: HEAD when make starts. It is exported, so every step make release runs gets
-# the same commit: release-check verifies it, and publish-maven-central and release-tag act only while HEAD is still
-# this commit and the working tree is clean, however long make tests and the confirmation took. Run on their own, they
-# check that against HEAD as it was when they started; pass RELEASE_SHA=<full sha> to name the commit instead.
+# the same commit: release-check verifies it, and publish-maven-central, release-tag and release-promote act only while
+# HEAD is still this commit and the working tree is clean, however long make tests and the confirmation took. Run on
+# their own, they check that against HEAD as it was when they started; pass RELEASE_SHA=<full sha> to name the commit
+# instead.
 ifndef RELEASE_SHA
 RELEASE_SHA := $(shell git rev-parse -q --verify HEAD 2>/dev/null)
 endif
@@ -261,19 +267,26 @@ publish-maven-central: _require-version _check-gpg-env _check-maven-central-env 
 # RELEASE_NOTES.md's VERSION section must link the diff from that version. A tag VERSION may already exist, here or on
 # GitHub (creating the GitHub release first makes one), but only on RELEASE_SHA. And every CI check passing isn't
 # enough, since with [skip ci] or a disabled workflow a lone third-party check can be the whole list: each
-# RELEASE_REQUIRED_JOBS job must also have run for the commit and passed. Any open Dependabot alert fails it, whatever
-# its ecosystem or severity: the Maven ones cover what the artifacts bring and the build classpath, the npm ones the JS
-# toolchain that make tests runs, and the Actions ones the CI that vouches for the commit. Dismissing an alert that
-# doesn't apply, with a reason, on GitHub takes it off the list.
+# RELEASE_REQUIRED_JOBS job must also have run for the commit and passed. The release must be able to fast-forward
+# RELEASED_BRANCH, so that branch can have no commit the release lacks. Dependabot alerts cover every ecosystem and
+# severity (the Maven ones what the artifacts bring and the build classpath, the npm ones the JS toolchain that make
+# tests runs, the Actions ones the CI that vouches for the commit), but only RELEASED_BRANCH's dependencies, which are
+# the last release's. So an open alert fails it unless GitHub's comparison of the two dependency graphs shows the
+# release removing a vulnerable version from that manifest, and a vulnerable version the release adds fails it too, as
+# Dependabot would once the release reaches RELEASED_BRANCH. Dismissing an alert that doesn't apply, with a reason, on
+# GitHub takes it off the list.
 release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail unless this checkout is fit to publish VERSION
 	@case "$(VERSION)" in *SNAPSHOT*|*-rc*|*-beta*|*-alpha*) \
 		echo "ERROR: $(VERSION) is a pre-release; make release publishes final versions" >&2; exit 1;; esac
 	@$(call check_release_commit,release-check verifies a clean checkout of the commit being released)
 	@branch=$$(git rev-parse --abbrev-ref HEAD); [ "$$branch" = "$(RELEASE_BRANCH)" ] \
 		|| { echo "ERROR: releases are cut from $(RELEASE_BRANCH), not $$branch" >&2; exit 1; }
-	@git fetch -q origin $(RELEASE_BRANCH) \
+	@git fetch -q origin $(sort $(RELEASE_BRANCH) $(RELEASED_BRANCH)) \
 		&& [ "$(RELEASE_SHA)" = "$$(git rev-parse origin/$(RELEASE_BRANCH))" ] \
 		|| { echo "ERROR: HEAD is not origin/$(RELEASE_BRANCH); pull or push first" >&2; exit 1; }
+	@git merge-base --is-ancestor origin/$(RELEASED_BRANCH) $(RELEASE_SHA) \
+		|| { echo "ERROR: origin/$(RELEASED_BRANCH) has commits HEAD lacks, so it can't fast-forward to the release;" \
+			"merge it into $(RELEASE_BRANCH) first (AGENTS.md's Branches)" >&2; exit 1; }
 	@grep -qE '^## \[$(VERSION_RE)\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$$' CHANGELOG.md \
 		|| { echo "ERROR: CHANGELOG.md has no dated '## [$(VERSION)] - YYYY-MM-DD' section" >&2; exit 1; }
 	@grep -qE '^## v$(VERSION_RE) [^ ]+ [0-9]{4}-[0-9]{2}-[0-9]{2}$$' RELEASE_NOTES.md \
@@ -317,9 +330,21 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 		echo "$$jobs" | grep -qFx "$$job success" || echo "  $$job"; done); \
 	[ -z "$$missing" ] || { printf 'ERROR: required CI jobs have not passed for HEAD:\n%s\n' "$$missing" >&2; exit 1; }
 	@alerts=$$(gh api "repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100" --paginate \
-		--jq '.[] | "  #\(.number) \(.dependency.package.ecosystem) \(.dependency.package.name): \(.security_advisory.ghsa_id) (\(.security_advisory.severity)) in \(.dependency.manifest_path)"') \
+		--jq '.[] | "\(.number) \(.dependency.package.ecosystem) \(.dependency.package.name) \(.dependency.manifest_path) \(.security_advisory.ghsa_id) \(.security_advisory.severity)"') \
 		|| { echo "ERROR: could not read the open Dependabot alerts from GitHub; is gh logged in?" >&2; exit 1; }; \
-	[ -z "$$alerts" ] || { printf 'ERROR: open Dependabot alerts; fix each, or dismiss it with a reason on GitHub:\n%s\n' "$$alerts" >&2; exit 1; }
+	base=$$(git rev-parse origin/$(RELEASED_BRANCH)); changes=; \
+	if [ "$$base" != '$(RELEASE_SHA)' ]; then \
+		changes=$$(gh api "repos/{owner}/{repo}/dependency-graph/compare/$$base...$(RELEASE_SHA)" \
+			--jq '.[] | select(.vulnerabilities | length > 0) | "\(.change_type) \(.ecosystem) \(.name) \(.manifest) \(.version) \(.vulnerabilities | map(.advisory_ghsa_id) | join(","))"') \
+			|| { echo "ERROR: could not compare the dependency graphs of $(RELEASED_BRANCH) and HEAD on GitHub" >&2; exit 1; }; \
+	fi; \
+	vulnerable=$$({ printf '%s\n' "$$changes"; echo --; printf '%s\n' "$$alerts"; } | awk ' \
+		$$0 == "--" { alerts = 1; next } \
+		NF == 0 { next } \
+		!alerts && $$1 == "added" { print "  " $$3 " " $$5 " (" $$2 "), which the release adds to " $$4 ": " $$6; next } \
+		!alerts { n = split($$6, ids, ","); for (i = 1; i <= n; i++) removed[$$2 " " $$3 " " $$4 " " ids[i]] = 1; next } \
+		!(($$2 " " $$3 " " $$4 " " $$5) in removed) { print "  #" $$1 " " $$2 " " $$3 ": " $$5 " (" $$6 ") in " $$4 }'); \
+	[ -z "$$vulnerable" ] || { printf 'ERROR: vulnerable dependencies; fix each, or dismiss an open alert (#) that does not apply, with a reason, on GitHub:\n%s\n' "$$vulnerable" >&2; exit 1; }
 	@for a in $(MAVEN_ARTIFACTS); do \
 		code=$$(curl -sI -o /dev/null -w '%{http_code}' "$(MAVEN_CENTRAL_URL)/$$a/$(VERSION)/$$a-$(VERSION).pom"); \
 		case "$$code" in \
@@ -338,16 +363,18 @@ _confirm-release:
 
 # Each step runs only if the one before it passed, so nothing is published until the checkout passes release-check and
 # make tests, which reruns every check task (lint, ABI, the tests of this host's targets and the coverage floors). Every
-# step inherits this run's exported RELEASE_SHA, so publishing and tagging stop if HEAD has moved off the commit
-# release-check verified, or the working tree has changed, since. release-tag then tags that commit as VERSION and pushes the tag, if a
-# GitHub release created first hasn't already. The GitHub release, when there is none yet, is printed as the next step.
-# After a partial release, finish with the remaining targets: release-check refuses a version already published.
-release: ## Gate, test, then publish VERSION to Maven Central (asks first) and tag it
+# step inherits this run's exported RELEASE_SHA, so publishing, tagging and promoting stop if HEAD has moved off the
+# commit release-check verified, or the working tree has changed, since. release-tag then tags that commit as VERSION
+# and pushes the tag, if a GitHub release created first hasn't already, and release-promote fast-forwards master to
+# it. The GitHub release, when there is none yet, is printed as the next step. After a partial release, finish with
+# the remaining targets: release-check refuses a version already published.
+release: ## Gate, test, then publish VERSION to Maven Central (asks first), tag it and fast-forward master to it
 	$(MAKE) release-check
 	$(MAKE) tests
 	@$(MAKE) --no-print-directory _confirm-release
 	$(MAKE) publish-maven-central
 	$(MAKE) release-tag
+	$(MAKE) release-promote
 	@prev=$$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null); \
 	echo; \
 	echo "Published $(VERSION) to Maven Central. It can take 10-30 minutes to appear under $(MAVEN_CENTRAL_URL)."; \
@@ -374,6 +401,18 @@ release-tag: _require-version ## Tag HEAD as VERSION and push the tag (make rele
 	fi; \
 	git push --quiet origin "refs/tags/$(VERSION)" \
 		&& echo "Tagged $$(git rev-parse --short $(RELEASE_SHA)) as $(VERSION) and pushed the tag"
+
+# Fast-forwards RELEASED_BRANCH, the default branch GitHub shows visitors, to the release once it's published and
+# tagged: the KDocs workflow then deploys the release's KDocs, and Dependabot's alerts and configuration follow it. The
+# push is never forced, so a branch that moved since release-check is refused, not overwritten; master's branch
+# protection lets only an admin push to it. A hotfix, released from master, has nothing to push.
+release-promote: _require-version ## Fast-forward master to the release (make release runs it after tagging)
+	@$(call check_release_commit,nothing was pushed) \
+	tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
+	[ "$$tagged" = "$(RELEASE_SHA)" ] \
+		|| { echo "ERROR: $$(git rev-parse --short $(RELEASE_SHA)) isn't tagged $(VERSION); make release-tag tags it" >&2; exit 1; }; \
+	git push --quiet origin "$(RELEASE_SHA):refs/heads/$(RELEASED_BRANCH)" \
+		&& echo "Fast-forwarded $(RELEASED_BRANCH) to $$(git rev-parse --short $(RELEASE_SHA)), the $(VERSION) release"
 
 # Gradle's documented upgrade procedure: the first run rewrites
 # gradle-wrapper.properties using the *old* wrapper jar; the second run

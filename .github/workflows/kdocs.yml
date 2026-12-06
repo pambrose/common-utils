@@ -1,10 +1,13 @@
 name: KDocs
 
+# Deploys to GitHub Pages only from master, which moves only when make release fast-forwards it to a release (see
+# AGENTS.md's Branches), so the published KDocs describe the release consumers can install. Pull requests and pushes to
+# develop build the KDocs without deploying them; make release-check requires that build to have passed.
 on:
   push:
-    branches: [master]
+    branches: [develop, master]
   pull_request:
-    branches: [master]
+    branches: [develop, master]
 
 # Pages and OIDC rights belong to the deploy job alone; the build job, which runs PR code, only reads.
 permissions:

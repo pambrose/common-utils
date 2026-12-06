@@ -79,24 +79,34 @@ Run `make help` for a self-documenting list of every target.
   HEAD is the Makefile's `RELEASE_SHA` (HEAD when make started, or the commit `make release` passes down) and the
   working tree is clean
 - `make release` - Release the version in `gradle.properties` once its release PR (the version bump, CHANGELOG,
-  RELEASE_NOTES, README and llms.txt) has merged: `make release-check`, then `make tests`, then a confirmation prompt,
-  `make publish-maven-central`, and `make release-tag`, which tags the release commit as the version and pushes the
-  tag. A tag on that commit that creating the GitHub release first already made is reused. When the GitHub release
+  RELEASE_NOTES, README and llms.txt) has merged into `develop`: `make release-check`, then `make tests`, then a
+  confirmation prompt, `make publish-maven-central`, `make release-tag`, which tags the release commit as the version
+  and pushes the tag, and `make release-promote`, which fast-forwards `master` to it (see Branches). A tag on that
+  commit that creating the GitHub release first already made is reused. When the GitHub release
   doesn't exist yet, it prints the `gh release create` command. A tag ruleset ("Protect tags") blocks moving or
   deleting any tag, so fixing a wrong release tag means disabling the ruleset first. It needs the publish targets' prerequisites and a
   logged-in `gh`. It records HEAD as `RELEASE_SHA` when it starts and exports it to every step: `release-check`
-  verifies that commit, and the publish and tag steps refuse to run once HEAD has moved off it or the working tree is
-  no longer clean, however long `make tests` and the prompt took. Run on its own, `make release-tag` checks against
-  HEAD as it was when it started; `make release-tag RELEASE_SHA=<full sha>` names the commit
+  verifies that commit, and the publish, tag and promote steps refuse to run once HEAD has moved off it or the working
+  tree is no longer clean, however long `make tests` and the prompt took. Run on its own, `make release-tag` (or
+  `make release-promote`) checks against HEAD as it was when it started; `make release-tag RELEASE_SHA=<full sha>`
+  names the commit
+- `make release-promote` - Fast-forward `master` to the release commit once it's tagged as the version, with a push
+  that is never forced, so a `master` that moved since `release-check` is refused rather than overwritten. The KDocs
+  workflow then deploys the release's KDocs. `master`'s branch protection lets only an admin push to it
 - `make release-check` - Publishes nothing; fails unless the checkout is fit to publish the version. The version is
-  final (no `-SNAPSHOT`, `-rc`, `-beta` or `-alpha`), the tree is clean, and HEAD is `origin/master`. CHANGELOG.md
+  final (no `-SNAPSHOT`, `-rc`, `-beta` or `-alpha`), the tree is clean, HEAD is `origin/develop` (the Makefile's
+  `RELEASE_BRANCH`; `master` for a hotfix), and `origin/master` has no commit HEAD lacks, so the release can
+  fast-forward it. CHANGELOG.md
   and RELEASE_NOTES.md have a dated section for it, and the latter links the diff from the previous release.
   README.md and llms.txt mention it and no longer give the previous version in a coordinate, a Maven `<version>` or
   llms.txt's Version line. No tag of the version is on another commit, here or on GitHub. Every CI check on HEAD
   passed, and each job in the Makefile's `RELEASE_REQUIRED_JOBS` ran and passed, so renaming a CI job means updating
-  that list. There is no open Dependabot alert, whatever its ecosystem or severity: Maven alerts cover the artifacts'
+  that list. No known vulnerability ships, whatever its ecosystem or severity: Maven alerts cover the artifacts'
   dependencies and the build classpath, npm ones the JS toolchain `make tests` runs, and Actions ones the CI that
-  vouches for the commit; dismissing one that doesn't apply, with a reason, on GitHub takes it off the list. Every
+  vouches for the commit. Dependabot's alerts are only for `master`, the last release, so an open one passes only when
+  GitHub's dependency-graph comparison of `master` and the release commit shows the release removing a vulnerable
+  version from that alert's manifest; a vulnerable version the release adds fails it too. Dismissing an alert that
+  doesn't apply, with a reason, on GitHub takes it off the list. Every
   check is of `RELEASE_SHA`, which must be HEAD. Finally, no artifact of the version is on Maven Central yet. The
   artifact list comes from
   `settings.gradle.kts` and `kmpModuleNames`, so adding a module needs no Makefile change
@@ -121,6 +131,44 @@ Run `make help` for a self-documenting list of every target.
   `org.gradle.jvmargs` turns on `-XX:+HeapDumpOnOutOfMemoryError` with no `HeapDumpPath` (no absolute path suits a
   committed file on every OS), and a Gradle daemon's working directory is the checkout while it builds it, so an OOM
   leaves `java_pid<N>.hprof` at the root.
+
+## Branches
+
+Pull requests go to `develop`, never `master`: open them with `gh pr create --base develop`, since GitHub offers
+`master`, the default branch, as the base. Branch from, plan against, and rebase onto `origin/develop`. `master` holds
+the last release: GitHub shows it to visitors (the README and llms.txt, with their install coordinates), the KDocs
+workflow deploys GitHub Pages from it, the scheduled workflows run on it, and Dependabot reads `dependabot.yml` from
+it and raises its alerts against its dependencies. Only `make release` moves it, fast-forwarding it to the release
+commit on `develop` (`make release-promote`), so never squash, merge, or rebase `develop` into it, which would leave
+the two histories apart. The `Base Branch` workflow fails a pull request into `master` from any branch but a `hotfix/`
+one, and `master`'s branch protection requires it. Both branches' protection requires `test`, `review` and
+GitGuardian, strictly, so a pull request goes behind when its base moves.
+
+Because GitHub reads them from `master`, a change to `dependabot.yml`, to `cleanup.yml` or `weekly.yml`, or to a
+workflow's `schedule` takes effect at the next release. Dependabot's version updates go to `develop`
+(`target-branch`), but its security updates always open against `master`, whatever the config says: retarget each with
+`gh pr edit <number> --base develop`. Its alerts stay open until a release carries the fix to `master`;
+`make release-check` judges them against the release commit instead (see Publishing).
+
+A fix the last release can't wait for goes to `master` from a `hotfix/` branch
+(`git switch -c hotfix/<name> origin/master`, then `gh pr create --base master`). For a patch release, bump the
+version and the release files on the hotfix branch too, and once it's merged, run `make release RELEASE_BRANCH=master`
+from an up-to-date `master` checkout; `make release-promote` then has nothing to push. Then merge `master` into
+`develop`, so `develop` again holds everything `master` does and the next release can fast-forward it:
+
+```bash
+git fetch origin
+git switch --no-track -c merge-master-into-develop origin/develop
+git merge --no-ff origin/master
+git push -u origin merge-master-into-develop
+gh pr create --base develop
+```
+
+Where the changelogs conflict, keep `develop`'s `Unreleased` section above the hotfix's. Merge that pull request with
+a merge commit (`gh pr merge <number> --merge`), never a squash, which would leave `master`'s commits out of
+`develop`'s history. Don't open it from `master` itself: `master` lacks `develop`'s commits, so the strict protection
+holds it back, and GitHub's **Update branch** button would merge `develop` into `master`. `make release-check` fails a
+release that couldn't fast-forward `master`.
 
 ## Architecture
 
@@ -273,7 +321,7 @@ it (`fail_ci_if_error: false`) and `test` enforces the coverage floors; a failed
 
 `dependencies.yml` gives GitHub the resolved dependency graph. GitHub's own graph reads only the catalog and the
 build scripts, so without it Dependabot sees none of the transitive dependencies (Netty, Jackson, protobuf, ...)
-that consumers inherit. It runs on pushes to master and on pull requests, in three jobs:
+that consumers inherit. It runs on pushes to `develop` and `master` and on pull requests, in three jobs:
 - `dependency-graph` runs `gradle/actions/dependency-submission` with `generate-and-upload`: it resolves every
   configuration of every project, build plugins and test classpaths included, and saves the graph as an artifact.
   It runs the checkout's build scripts, so it gets only `contents: read`.
@@ -283,8 +331,8 @@ that consumers inherit. It runs on pushes to master and on pull requests, in thr
 - `review` (pull requests only) runs `dependency-review-action`, which fails the pull request if it adds a
   dependency with a known vulnerability. The Gradle graph gives no dependency a scope, which the action reads as
   `runtime`; `fail-on-scopes` lists `unknown` too, so the check cannot quietly pass if GitHub ever reports them as
-  that. For a fork's pull request it falls back to the declared dependencies. Since 2026-12-05 it is a required
-  check on master, with `test` and GitGuardian, so renaming the job means updating the branch protection.
+  that. For a fork's pull request it falls back to the declared dependencies. It is a required check on `develop`
+  and `master`, with `test` and GitGuardian, so renaming the job means updating both branches' protection.
 
 The graph covers every configuration, the build classpath and tools' worker classpaths included, so a vulnerable
 dependency of a build plugin or tool raises an alert like a published one. Where the newest release of the plugin or
@@ -307,15 +355,17 @@ it finds on a run, and a different set each time, so check a whole graph against
 (`gh api -X GET /advisories -f ecosystem=maven -f affects=<group:artifact@version,...>`, which takes many packages
 per call) rather than fixing what one run shows. On the first pull request after the workflow arrived, master had no
 snapshot, so the review counted every resolved package as added and waited out its 5-minute
-`retry-on-snapshot-warnings-timeout`; once master's pushes submit, a pull request is compared against its base's
-snapshot.
+`retry-on-snapshot-warnings-timeout`; once a branch's pushes submit, a pull request into it is compared against its
+base's snapshot. `make release-check` compares `master`'s snapshot with the release commit's the same way.
 
 `weekly.yml` runs on Mondays at 06:53 UTC and by hand. `newer-jdk` runs the JVM tests on JDK 21 and 25 through
 `-PtestJdk` (setup-java installs the JDK alongside 17, and setup-gradle makes it visible to Gradle's toolchain
 lookup), and `mutation` runs `./gradlew pitest` and uploads the reports, which no score threshold fails.
 `test.yml` also runs on Mondays (06:41 UTC), so a runner image change that breaks the build shows up between pull
-requests. A scheduled run leaves its checks on master's HEAD, so if one fails, `make release-check` refuses to
-release until a rerun passes. Neither workflow's jobs are in `RELEASE_REQUIRED_JOBS`.
+requests. A scheduled run tests `master`, the last release, and leaves its checks on `master`'s HEAD, so if one
+fails, `make release-check` refuses to release that commit (a hotfix, or a `develop` with nothing new) until a rerun
+passes. Run either by hand from the Actions tab to check `develop`. Neither workflow's jobs are in
+`RELEASE_REQUIRED_JOBS`.
 
 #### Published-artifact smoke test
 
@@ -338,10 +388,11 @@ CodeScene (project 7520 on codescene.io, whose badge the README shows) reviews e
 fails when a change lowers a hotspot's Code Health, adds new code that is not healthy, or breaks a critical Code
 Health rule. CodeScene comments only on a pull request that fails a gate or that it rates as higher risk, and posts
 its findings as a PR review. The profile lives in the project's configuration on codescene.io, not in the repository,
-and the check is not required on master. A finding can be suppressed from the results page that the check links to.
+and the check is not required on `develop` or `master`. A finding can be suppressed from the results page that the
+check links to.
 
 Codacy (`gh/pambrose/common-utils` on app.codacy.com) analyzes master and every pull request through its GitHub
-App, as the `Codacy Static Code Analysis` check, which is not required on master either. Its tool settings live on
+App, as the `Codacy Static Code Analysis` check, which is not required on either branch. Its tool settings live on
 codacy.io, not in the repository. Its detekt reads `config/detekt/detekt.yml` (the tool's configuration-file
 setting), so it reports what the local detekt tasks do, with one difference: it also analyzes the Gradle build
 scripts, which they skip, so a function in a `*.gradle.kts` file has to stay under the same 60-line `LongMethod`

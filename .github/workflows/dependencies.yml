@@ -2,9 +2,9 @@ name: Dependencies
 
 on:
   push:
-    branches: [master]
+    branches: [develop, master]
   pull_request:
-    branches: [master]
+    branches: [develop, master]
 
 # Write access belongs to the submit job alone; the job that runs the build only reads.
 permissions:

@@ -7,6 +7,11 @@ All notable changes to Common Utils are documented in this file.
 ### Build & tooling
 
 - `make test-jdks` runs the JVM tests on JDK 21 and 25, as the Weekly workflow does.
+- Pull requests go to a new `develop` branch, and `master` holds the last release. `make release` releases `develop`
+  and then fast-forwards `master` to it (`make release-promote`). A new Base Branch check fails a pull request into
+  `master` unless it comes from a `hotfix/` branch, and Dependabot's version updates target `develop`. Since
+  Dependabot's alerts cover only `master`, `make release-check` judges them against the release commit's dependency
+  graph.
 
 ## [6.0.0] - 2026-12-06
 
