@@ -247,7 +247,12 @@ interface ContentSource {
   /** The path or URL identifying this content source. */
   val source: String
 
-  /** The textual content read from this source. */
+  /**
+   * The textual content read from this source.
+   *
+   * @throws IOException if the content cannot be read
+   */
+  @get:Throws(IOException::class)
   val content: String
 
   /** Whether this source is remote (URL-based). */
@@ -423,7 +428,8 @@ open class GitLabFile(
  * followed them): [content] throws a [java.net.ProtocolException] naming the 3xx status instead of returning the
  * redirect's own page, so a redirect cannot take a URL you validated to another host or port. With [followRedirects]
  * `true`, [java.net.HttpURLConnection] follows a redirect to any host that keeps the protocol, and one it does not
- * follow, between `http` and `https`, fails the same way.
+ * follow, between `http` and `https` or with the status 308, which it never follows, fails the same way. So does any
+ * other 3xx response, such as a `304` or one without a `Location`, which is not content.
  *
  * **Limits.** [connectTimeout] and [readTimeout] bound each connection attempt and each read, not the whole fetch: a
  * server that sends a byte now and then can keep a fetch going for as long as it likes, and the whole body is read
@@ -434,8 +440,9 @@ open class GitLabFile(
  * rounded up and capped at [Int.MAX_VALUE] milliseconds; [Duration.INFINITE] or [Duration.ZERO] means no
  * timeout.
  *
- * With a [fetchTimeout], the fetch runs on a daemon thread of its own while the caller waits, and interrupting the
- * caller makes [content] throw [InterruptedException]. When the deadline passes, [content] throws a
+ * With a [fetchTimeout], the fetch runs on a daemon thread of its own while the caller waits. Interrupting the caller
+ * abandons the fetch, and [content] throws a [java.io.InterruptedIOException] with the caller's interrupt status still
+ * set, so that, like every failure of [content], it is an [IOException]. When the deadline passes, [content] throws a
  * [java.net.SocketTimeoutException] and the fetch is abandoned: its connection is closed, or, if the fetch is in the
  * middle of a read, the fetch stops when that read returns, which a finite [readTimeout] guarantees.
  *
@@ -450,8 +457,8 @@ open class GitLabFile(
  *   when it passes, [content] throws a [java.net.SocketTimeoutException]
  * @param maxBytes the largest body accepted, in bytes (default no limit); a larger one, or a `Content-Length` that
  *   announces one, makes [content] throw an [java.io.IOException]
- * @param followRedirects whether to follow HTTP redirects (default `false`); when `false`, a 3xx response makes
- *   [content] throw a [java.net.ProtocolException]
+ * @param followRedirects whether to follow HTTP redirects (default `false`); a 3xx response that is not followed,
+ *   every one when `false`, makes [content] throw a [java.net.ProtocolException]
  * @throws IllegalArgumentException if a timeout or [maxBytes] is negative.
  */
 open class UrlSource(
@@ -514,6 +521,7 @@ open class UrlSource(
     require(maxBytes >= 0) { "maxBytes must not be negative but was $maxBytes" }
   }
 
+  @get:Throws(IOException::class)
   override val content: String
     get() {
       val connection = URI(source).toURL().openConnection()
@@ -542,7 +550,9 @@ open class UrlSource(
       ).apply { initCause(e) }
     } catch (e: InterruptedException) {
       abandon(task, worker)
-      throw e
+      // Throwing InterruptedException cleared the status, which the caller's code may still check.
+      Thread.currentThread().interrupt()
+      throw InterruptedIOException("Fetching ${url.withoutSecrets()} was interrupted").apply { initCause(e) }
     }
   }
 
@@ -573,18 +583,39 @@ open class UrlSource(
     }.decodeToString()
   }
 
-  // Asking for the status first leaves an error status to getInputStream, which throws for it as it always has.
+  // Asking for the status first leaves an error status to getInputStream, which throws for it as it always has. A 3xx
+  // response is not content, so it throws whether or not it is a redirect.
   private fun HttpURLConnection.checkNotRedirected() {
-    val status = responseCode
-    if (status in REDIRECT_STATUSES) {
+    if (responseCode in 300..399) {
+      val message = notFollowedMessage()
       disconnect()
-      val reason =
-        if (followRedirects)
-          "HttpURLConnection does not follow a redirect between http and https"
-        else
-          "followRedirects is false"
-      throw ProtocolException("HTTP $status redirect from ${url.withoutSecrets()} was not followed: $reason")
+      throw ProtocolException(message)
     }
+  }
+
+  // Why this 3xx response was not followed, or that it is not a redirect at all. With followRedirects true,
+  // HttpURLConnection hands back a status it follows only when the Location changes the protocol.
+  private fun HttpURLConnection.notFollowedMessage(): String {
+    val status = responseCode
+    val target = url.withoutSecrets()
+    if (getHeaderField("Location") == null || status !in REDIRECT_STATUSES)
+      return "HTTP $status response from $target is neither content nor a redirect"
+    val reason =
+      when {
+        status == PERMANENT_REDIRECT -> {
+          "HttpURLConnection does not follow a 308 redirect"
+        }
+
+        followRedirects -> {
+          "HttpURLConnection does not follow a redirect that changes the protocol, such as from http " +
+          "to https"
+        }
+
+        else -> {
+          "followRedirects is false"
+        }
+      }
+    return "HTTP $status redirect from $target was not followed: $reason"
   }
 
   // A fetch with a fetchTimeout runs on a worker of its own, which is interrupted when the fetch is abandoned, so it
@@ -609,7 +640,10 @@ open class UrlSource(
     IOException("Content from ${url.withoutSecrets()} is larger than $maxBytes bytes")
 }
 
-private val REDIRECT_STATUSES = 300..399
+// The redirect statuses. HttpURLConnection follows all but 308 Permanent Redirect when the response names a Location
+// that keeps the protocol (305 Use Proxy by sending the request again through the proxy it names).
+private const val PERMANENT_REDIRECT = 308
+private val REDIRECT_STATUSES = setOf(300, 301, 302, 303, 305, 307, PERMANENT_REDIRECT)
 private const val DISCONNECT_RETRY_MILLIS = 100L
 
 // The URL without its user info, query or fragment, any of which can hold a credential or a token.
@@ -644,6 +678,7 @@ open class FileSource(
   override val source: String
     get() = fileName
 
+  @get:Throws(IOException::class)
   override val content: String
     get() = File(fileName).readText()
 

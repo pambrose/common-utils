@@ -91,7 +91,7 @@ class ServletFiltersTests : StringSpec() {
       ServletFilters([]).wrap(servlet) shouldBeSameInstanceAs servlet
     }
 
-    "a wrapped servlet keeps its own name and info, and its filters get the container's context" {
+    "a wrapper and its servlet take the servlet's name and info, and its filters get the container's context" {
       val context = mockk<ServletContext>()
       val servlet = LifecycleServlet([])
       val filter = mockk<Filter>(relaxed = true)
@@ -102,6 +102,8 @@ class ServletFiltersTests : StringSpec() {
       wrapped.init(containerConfig(context))
 
       wrapped.servletInfo shouldBe "lifecycle servlet"
+      wrapped.servletName shouldBe LifecycleServlet::class.java.name
+      wrapped.getInitParameter("param") shouldBe "value"
       servlet.servletName shouldBe LifecycleServlet::class.java.name
       servlet.servletContext shouldBeSameInstanceAs context
       servlet.getInitParameter("param") shouldBe "value"

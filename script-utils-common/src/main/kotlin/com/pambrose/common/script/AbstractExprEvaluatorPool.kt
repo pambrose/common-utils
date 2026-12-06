@@ -16,7 +16,9 @@
 
 package com.pambrose.common.script
 
+import javax.script.ScriptException
 import kotlin.time.Duration
+import kotlin.time.toKotlinDuration
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -101,6 +103,24 @@ abstract class AbstractExprEvaluatorPool<T : AbstractExprEvaluator>(
     runBlocking {
       eval(expr, timeout)
     }
+
+  /**
+   * [blockingEval] with a timeout given as a [java.time.Duration], for Java callers: the overload taking a Kotlin
+   * [Duration] cannot be called from Java.
+   *
+   * @param expr the expression to evaluate
+   * @param timeout how long the expression may run; must be positive
+   * @return the boolean result of the evaluation
+   * @throws ScriptTimeoutException if the expression does not finish within [timeout]
+   * @throws ScriptException if the expression fails
+   * @throws InterruptedException if the calling thread is interrupted while it waits
+   * @throws IllegalArgumentException if [timeout] is not positive
+   */
+  @Throws(ScriptException::class, InterruptedException::class)
+  fun blockingEval(
+    expr: String,
+    timeout: java.time.Duration,
+  ): Boolean = blockingEval(expr, timeout.toKotlinDuration())
 
   /**
    * Suspends until an evaluator can be borrowed from the pool, evaluates [expr], and recycles the

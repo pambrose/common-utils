@@ -16,9 +16,11 @@
 
 package com.pambrose.common.service
 
+import ch.qos.logback.classic.Level
 import com.pambrose.common.servlet.LambdaServlet
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 
 // Stands in for the internal detail a failing admin servlet's exception can carry.
@@ -33,11 +35,7 @@ class KtorServletServiceFailureTests : StringSpec() {
 
   private fun servletFailureTests() {
     "a throwing servlet in a KtorServletService's group gets a 500 without the exception's message" {
-      val group =
-        HttpServletGroup().apply {
-          addServlet("/fail", LambdaServlet { throw IllegalStateException("Cannot reach $SECRET") })
-        }
-      val service = KtorServletService(0, group, host = LOOPBACK)
+      val service = KtorServletService(0, failingGroup(), host = LOOPBACK)
 
       service.whileRunning {
         httpGet(service.boundPort, "/fail").apply {
@@ -47,5 +45,23 @@ class KtorServletServiceFailureTests : StringSpec() {
         }
       }
     }
+
+    // The filters wrap each servlet, and the servlet bridge logs the name the wrapper keeps, which is the servlet's.
+    "a throwing servlet behind filters is logged under its own name, not its wrapper's" {
+      val service = KtorServletService(0, failingGroup(), host = LOOPBACK, filters = [PassThroughFilter()])
+
+      val logged =
+        capturingLogsOf(LambdaServlet::class.java.packageName) { logs ->
+          service.whileRunning { httpGet(service.boundPort, "/fail").statusCode() shouldBe 500 }
+          logs().single { it.level == Level.ERROR }.formattedMessage
+        }
+      logged shouldContain "Servlet ${LambdaServlet::class.java.name} failed on GET /fail"
+    }
   }
+
+  // A group whose servlet at /fail throws an exception naming SECRET.
+  private fun failingGroup() =
+    HttpServletGroup().apply {
+      addServlet("/fail", LambdaServlet { throw IllegalStateException("Cannot reach $SECRET") })
+    }
 }

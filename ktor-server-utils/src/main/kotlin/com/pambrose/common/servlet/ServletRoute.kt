@@ -60,6 +60,8 @@ private val logger = KotlinLogging.logger {}
  * `Content-Length: 0`), and with a `Content-Type` only when the servlet set a valid one. Servlet processing runs on
  * [kotlinx.coroutines.Dispatchers.IO]. The servlet's `destroy()` is called when the application stops.
  *
+ * Log lines name the servlet by the name in the config it keeps once initialized, or by its class when it keeps none.
+ *
  * When the servlet throws (a [kotlinx.coroutines.CancellationException] included), or sets a header name or value that
  * HTTP does not allow (one holding CR or LF, for example, in any header or in the content type), the client gets a
  * `500` with an empty body and none of the servlet's headers, and the failure is logged at ERROR. A thrown exception
@@ -80,6 +82,7 @@ fun Route.servlet(
   // Dropwizard's HealthCheckServlet do their setup only in the former.
   val context = KtorServletContext()
   servlet.init(KtorServletConfig(servlet.javaClass.name, context))
+  val name = servlet.servletConfig?.servletName ?: servlet.javaClass.name
   // Mirror a container's lifecycle: destroy the servlet when this application stops. The event bus can outlive
   // the application (development-mode reloads), so ignore other applications and unsubscribe once done.
   val app = application
@@ -98,14 +101,14 @@ fun Route.servlet(
       try {
         @Suppress("InjectDispatcher")
         withContext(Dispatchers.IO) { servlet.service(request, response) }
-        call.respondServletResponse(response, servlet)
+        call.respondServletResponse(response, name)
       } catch (e: CancellationException) {
         // withContext hands back a CancellationException the servlet threw without cancelling this call, so it is a
         // servlet failure like any other. ensureActive rethrows only when this call itself has been cancelled.
         currentCoroutineContext().ensureActive()
-        call.respondServletFailure(servlet, e)
+        call.respondServletFailure(name, e)
       } catch (e: Throwable) {
-        call.respondServletFailure(servlet, e)
+        call.respondServletFailure(name, e)
       }
     }
   }
@@ -114,21 +117,21 @@ fun Route.servlet(
 // Answers a call whose servlet threw, or whose response could not be forwarded, with a 500 and no body. Left to Ktor,
 // the failure would get a text/plain 500 holding the exception's message (handleFailure in DefaultEnginePipeline).
 private suspend fun ApplicationCall.respondServletFailure(
-  servlet: HttpServlet,
+  servletName: String,
   cause: Throwable,
 ) {
   // Once the response is committed, nothing more can be sent: Ktor's own handler then only logs the failure (at DEBUG
   // for a client that went away) and sends nothing (tryRespondError in DefaultEnginePipeline), so leave it to Ktor.
   if (response.isCommitted)
     throw cause
-  logger.error(cause) { "Servlet ${servlet.javaClass.name} failed on ${request.httpMethod.value} ${request.path()}" }
+  logger.error(cause) { "Servlet $servletName failed on ${request.httpMethod.value} ${request.path()}" }
   respond(HttpStatusCode.InternalServerError)
 }
 
-// Sends the headers, status and body that [servlet] left in [servletResponse].
+// Sends the headers, status and body that the servlet named [servletName] left in [servletResponse].
 private suspend fun ApplicationCall.respondServletResponse(
   servletResponse: KtorServletResponse,
-  servlet: HttpServlet,
+  servletName: String,
 ) {
   val headers =
     servletResponse.getHeaderNames()
@@ -141,14 +144,14 @@ private suspend fun ApplicationCall.respondServletResponse(
   val declaredType =
     servletResponse.getContentType()?.let { type ->
       runCatching { ContentType.parse(type) }
-        .onFailure { logger.warn { "Servlet ${servlet.javaClass.name} set a content type that does not parse" } }
+        .onFailure { logger.warn { "Servlet $servletName set a content type that does not parse" } }
         .getOrNull()
     }
   // Every header is checked before any is set, so a failure leaves none of them on the 500 sent instead. Ktor would
   // reject the content type only once the response is committed, when it can no longer send anything at all.
-  headers.forEach { (name, value) -> servlet.checkHeader(name, value) }
+  headers.forEach { (name, value) -> checkHeader(name, value) }
   if (declaredType != null)
-    servlet.checkHeader(HttpHeaders.ContentType, declaredType.toString())
+    checkHeader(HttpHeaders.ContentType, declaredType.toString())
   headers.forEach { (name, value) -> response.headers.append(name, value) }
   val status = HttpStatusCode.fromValue(servletResponse.status)
   when {
@@ -176,16 +179,16 @@ private suspend fun ApplicationCall.respondServletResponse(
 
 // Fails when Ktor would reject the header [name] or its [value], as it does one holding a control character such as CR
 // or LF. Ktor's own exception quotes the value, which can hold request input (a location passed to sendRedirect, for
-// example), so the message names the header but leaves out the value.
-private fun HttpServlet.checkHeader(
+// example), so the message names the header but leaves out the value. The failure is logged under the servlet's name.
+private fun checkHeader(
   name: String,
   value: String,
 ) {
   check(runCatching { HttpHeaders.checkHeaderName(name) }.isSuccess) {
-    "Servlet ${javaClass.name} set a header name that HTTP does not allow"
+    "The servlet set a header name that HTTP does not allow"
   }
   check(runCatching { HttpHeaders.checkHeaderValue(value) }.isSuccess) {
-    "Servlet ${javaClass.name} set a value that HTTP does not allow for the $name header"
+    "The servlet set a value that HTTP does not allow for the $name header"
   }
 }
 

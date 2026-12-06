@@ -30,6 +30,7 @@ public abstract class com/pambrose/common/script/AbstractExprEvaluatorPool : com
 	public fun <init> (I)V
 	public fun <init> (II)V
 	public final fun blockingEval (Ljava/lang/String;)Z
+	public final fun blockingEval (Ljava/lang/String;Ljava/time/Duration;)Z
 	public final fun blockingEval-HG0u8IE (Ljava/lang/String;J)Z
 	public final fun eval (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun eval-8Mi8wO0 (Ljava/lang/String;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;

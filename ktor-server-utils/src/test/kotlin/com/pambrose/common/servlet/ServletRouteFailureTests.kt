@@ -45,6 +45,7 @@ import io.ktor.server.application.install
 import io.ktor.server.response.respond
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import jakarta.servlet.ServletConfig
 import jakarta.servlet.ServletException
 import jakarta.servlet.http.HttpServlet
 import jakarta.servlet.http.HttpServletRequest
@@ -197,6 +198,21 @@ class ServletRouteFailureTests : StringSpec() {
         this shouldNotContain "\n"
       }
     }
+
+    // A wrapper, such as service-utils' filter chain, keeps the name of the servlet it wraps, which a container would
+    // log rather than the wrapper's class.
+    "the log names the servlet by the name in the config it keeps, or by its class when it keeps none" {
+      val renamed = NamedServlet(keepConfig = true)
+      val unnamed = NamedServlet(keepConfig = false)
+      listOf(renamed to "the-wrapped-servlet", unnamed to NamedServlet::class.java.name).forEach { (servlet, name) ->
+        val message =
+          capturingServletLogs { logs ->
+            exchange(servlet).shouldBeBare500()
+            logs().single { it.level == Level.ERROR }.formattedMessage
+          }
+        message shouldContain "Servlet $name failed on GET /s"
+      }
+    }
   }
 
   private fun cancellationTests() {
@@ -303,6 +319,22 @@ class ServletRouteFailureTests : StringSpec() {
       resp.writer.print("partial output")
       throw failure()
     }
+  }
+
+  // Throws from doGet. With [keepConfig], it keeps its config under another name, as a wrapper does; without it, it
+  // keeps none, as a servlet whose init(ServletConfig) skips super.init does.
+  private class NamedServlet(
+    private val keepConfig: Boolean,
+  ) : HttpServlet() {
+    override fun init(config: ServletConfig) {
+      if (keepConfig)
+        super.init(KtorServletConfig("the-wrapped-servlet", config.servletContext))
+    }
+
+    override fun doGet(
+      req: HttpServletRequest,
+      resp: HttpServletResponse,
+    ): Unit = throw ServletException(SECRET)
   }
 
   // Applies [configure] to the response. HttpServlet.doHead runs doGet, so it answers HEAD as well.

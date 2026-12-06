@@ -5,7 +5,7 @@ Release details are sourced from [GitHub Releases](https://github.com/pambrose/c
 
 ---
 
-## v6.0.0 — 2026-12-05
+## v6.0.0 — 2026-12-06
 
 A major release that fixes every item of the
 [OWASP security audit of 2026-12-04](https://github.com/pambrose/common-utils/blob/master/docs/SECURITY_AUDIT_2026-12-04.md)
@@ -29,8 +29,9 @@ deprecation warnings still compiles, apart from the source changes below.
   redis-utils and zipkin-utils (declare it yourself if you use it); and json-utils' `JsonElementUtils`, so json-utils
   no longer exports kotlin-logging.
 - **Source changes**: a service's `initBlock` passed positionally no longer compiles, since the new `filters` comes
-  before it; Java code calling a constructor or `copy` that gained a parameter passes every argument; and a
-  `RecaptchaConfig` implementation that already declares one of the new members needs `override`.
+  before it; Java code calling a constructor or `copy` that gained a parameter passes every argument; a
+  `RecaptchaConfig` implementation that already declares one of the new members needs `override`; and Java code
+  calling a content source's `getContent()` must catch or declare the `IOException` it now declares.
 
 ### Highlights
 
@@ -44,7 +45,7 @@ deprecation warnings still compiles, apart from the source changes below.
 - **Bounded fetches**: `fetchTimeout` and `maxBytes` on `UrlSource` and the repository sources, with
   `java.time.Duration` forms for Java callers (SA-002).
 - **Timed script evaluation**: the script pools' timed `eval` overloads interrupt a runaway script, discard its
-  instance and refill its place (SA-017).
+  instance and refill its place (SA-017). Java callers pass `blockingEval` a `java.time.Duration`.
 - **Verified webhooks and stricter reCAPTCHA**: `ResendWebhookMsg.verifyAndDecode` checks the Svix signature before
   decoding (SA-022), and recaptcha-utils can check the reply's hostname, v3 score and action (SA-024).
 - **Smaller additions**: `HerokuHttpsRedirect`'s `allowedHosts`, `ZipkinConfig.scheme`, redis-utils' `escapeGlob()`,

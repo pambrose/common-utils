@@ -293,7 +293,8 @@ script.eval("System.currentTimeMillis() > 0") // true
 - `class KotlinExprEvaluatorPool(size: Int, resetEvery: Int = 20) : AbstractExprEvaluatorPool<KotlinExprEvaluator>` —
   `Closeable`
 - `suspend fun eval(expr: String): Boolean`, `suspend fun eval(expr: String, timeout: Duration): Boolean`
-- `fun blockingEval(expr: String): Boolean`, `fun blockingEval(expr: String, timeout: Duration): Boolean`
+- `fun blockingEval(expr: String): Boolean`, `fun blockingEval(expr: String, timeout: Duration): Boolean`, and for
+  Java callers `fun blockingEval(expr: String, timeout: java.time.Duration): Boolean`
 - `val size: Int`, `val isEmpty: Boolean`, `close()`
 
 ## Dependencies
