@@ -519,12 +519,16 @@ open class UrlSource(
 
   // A fetchTimeout caps each connection attempt and each read: one that waits longer than the whole fetch may has
   // already failed it, and disconnect() cannot end a read in progress, so the cap is what ends an abandoned fetch.
-  private val connectTimeoutMillis = connectTimeout.toTimeoutMillis("connectTimeout").cappedAt(fetchTimeoutMillis)
-  private val readTimeoutMillis = readTimeout.toTimeoutMillis("readTimeout").cappedAt(fetchTimeoutMillis)
+  private val connectTimeoutMillis = connectTimeout.toTimeoutMillis("connectTimeout").withinFetchTimeout()
+  private val readTimeoutMillis = readTimeout.toTimeoutMillis("readTimeout").withinFetchTimeout()
 
   init {
     require(maxBytes >= 0) { "maxBytes must not be negative but was $maxBytes" }
   }
+
+  // This timeout in milliseconds, no longer than the fetchTimeout. In both, 0 means no timeout.
+  private fun Int.withinFetchTimeout(): Int =
+    if (fetchTimeoutMillis == 0 || this in 1..fetchTimeoutMillis) this else fetchTimeoutMillis
 
   @get:Throws(IOException::class)
   override val content: String
@@ -671,9 +675,6 @@ private fun Duration.toTimeoutMillis(name: String): Int {
     else -> ceil(toDouble(DurationUnit.MILLISECONDS)).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()
   }
 }
-
-// This timeout in milliseconds, no longer than [limit]. In both, 0 means no timeout.
-private fun Int.cappedAt(limit: Int): Int = if (limit == 0 || this in 1..limit) this else limit
 
 /**
  * A [ContentSource] that reads content from a local file.
