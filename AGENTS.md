@@ -219,10 +219,12 @@ touching the catalog. Keep the catalog's `kotlin` in step with that compiler: co
 
 Dependabot (`.github/dependabot.yml`) opens weekly version-update PRs for the Gradle ecosystem (catalog
 libraries and plugins, plus the Gradle wrapper) and for GitHub Actions. Kotlin updates get their own group, since
-they move the scripting artifacts, `kotlin-reflect` and the plugin ids together. One `ignore` rule:
+they move the scripting artifacts, `kotlin-reflect` and the plugin ids together. Two `ignore` rules:
 `io.netty:netty-tcnative-boringssl-static` gets no automatic PR at all, because it tracks the version grpc-java
-pins for the grpc release in use (see the tcnative note below; bump it by hand alongside grpc, and note the rule suppresses security-update PRs
-too, though alerts still fire). The `kotlinx-datetime` `-0.6.x-compat` suffix needs no ignore rule —
+pins for the grpc release in use (see the tcnative note below; bump it by hand alongside grpc, and note the rule
+suppresses security-update PRs too, though alerts still fire). Jackson (`com.fasterxml.jackson.core` and
+`.datatype`) gets patch updates only, since it is declared just to raise the versions Resend and Dropwizard Metrics
+bring (see the Jackson note below); a new Jackson line, for a fix that exists only there, is a hand bump. The `kotlinx-datetime` `-0.6.x-compat` suffix needs no ignore rule —
 Dependabot only proposes candidates carrying the same suffix. Nothing in this repo needs the compat line
 (exposed-utils uses `exposed-jodatime`, and core-utils' API uses `kotlin.time.Instant`), but core-utils exports
 kotlinx-datetime as `api`, so consumers inherit it: keep the compat artifacts so a consumer that also uses a
@@ -544,8 +546,8 @@ Kover verification rules live in the root `build.gradle.kts`:
 - **Per-package rule:** 90% line in every package.
 
 They are floors, not targets, and this is the one place the current figures are kept (the root build script and
-`codecov.yml` point here). As of 5.5.0 the project sits at 99.3% line and 95.1% branch, and the weakest package
-by line coverage is `service` at 98.2%.
+`codecov.yml` point here). As of 6.0.0 the project sits at 99.2% line and 94.3% branch, and the weakest package
+by line coverage is `script` at 97.8%.
 
 - **Why a per-package rule:** without it, any module smaller than about 200 lines (all but core-utils,
   service-utils, ktor-server-utils and guava-utils) could lose all its coverage without failing the aggregate.

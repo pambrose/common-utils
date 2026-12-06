@@ -2,9 +2,9 @@
 
 All notable changes to Common Utils are documented in this file.
 
-## [Unreleased]
+## [6.0.0] - 2026-12-05
 
-The next release is 6.0.0. It fixes every item of the
+This major release fixes every item of the
 [OWASP security audit of 2026-12-04](docs/SECURITY_AUDIT_2026-12-04.md), and three of the fixes change an insecure
 default, which is why the major version moves. It also delivers what 5.x deprecated for 6.0.0, so it is **not binary
 compatible** with 5.x: code compiled against 5.x must be recompiled. Code that compiles against 5.5.0 without
@@ -216,6 +216,17 @@ Phases 2 to 4, besides the three new defaults above:
 - `test.yml` saves the aggregated Kover report as the `kover-report` artifact, and a new `codecov` job uploads that one
   file, where the uploader's search had sent 20 reports per run.
 - `settings.gradle.kts` lets only Maven Central serve the `com.pambrose` plugins (`exclusiveContent`).
+- Dependabot proposes only patch updates for Jackson, which email-utils and service-utils declare just to raise the
+  versions Resend and Dropwizard Metrics bring.
+
+### Dependency changes
+
+- Jetty 12.1.15 → 12.1.16, which jetty-utils exports as `api`: bug fixes, among them an NPE in Jetty's thread
+  strategy.
+- `resend-java` 4.32.0 → 4.33.0, which email-utils exports as `api`: it URL-encodes contact and suppression ids in
+  request paths, decodes the `email.scheduled` and `email.suppressed` webhook events, and gains per-request options
+  and opt-in retries. Its dependencies are unchanged.
+- Bump project version to 6.0.0
 
 ## [5.5.0] - 2026-12-02
 

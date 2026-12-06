@@ -33,6 +33,17 @@ updates:
       # Ignore rules also apply to security updates: a tcnative advisory still raises an alert but gets
       # no automatic PR.
       - dependency-name: "io.netty:netty-tcnative-boringssl-static"
+      # Jackson is declared only to raise the vulnerable versions Resend and Dropwizard Metrics bring (see the catalog's
+      # note on it), so it takes patches on its line but not a new minor or major version. A Jackson advisory still
+      # raises an alert; if its fix is only on a newer line, move the catalog there by hand.
+      - dependency-name: "com.fasterxml.jackson.core:*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
+      - dependency-name: "com.fasterxml.jackson.datatype:*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
     # Version updates wait until a release is a week old, so a compromised or broken release has time to be caught and
     # pulled before a PR proposes it (zizmor's dependabot-cooldown audit asks for at least 7 days). Security updates
     # are not delayed.

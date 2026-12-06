@@ -106,12 +106,12 @@ coordinates, 993 graph packages: 0 affected). No secrets are committed.
 - [x] **SA-015** `INFO` · A10 — `ByteArray.unzip(maxBytes)` does not apply the limit to input that is not gzipped ([details](#sa-015)) — fixed in #258
 
 ### script-utils (common / java / kotlin / python)
-- [x] **SA-016** `LOW` · A06 — Each `JavaScript` evaluation leaves one file descriptor per classpath jar open until GC (java-scriptengine never closes its file manager) ([details](#sa-016)) — fixed in #258
+- [x] **SA-016** `LOW` · A06 — Each `JavaScript` evaluation leaves one file descriptor per classpath jar open until GC (java-scriptengine never closes its file manager) ([details](#sa-016)) — fixed in #258; reported upstream as [eobermuhlner/java-scriptengine#22](https://github.com/eobermuhlner/java-scriptengine/issues/22)
 - [x] **SA-017** `LOW` · A06/A10 — A running evaluation cannot be timed out or cancelled, so a runaway script holds its pool slot forever ([details](#sa-017)) — fixed in #258
 - [x] **SA-018** `INFO` · A01 — Pool resets clear bindings only; Jython interpreter and JVM-global state carry over, yet the READMEs promise "full isolation" ([details](#sa-018)) — fixed in #258
 - [x] **SA-019** `INFO` · A05 — Evaluators have no data channel, the README's deny-list guard example models text filtering as a restriction, and the Kotlin README lacks a Security section ([details](#sa-019)) — fixed in #258
 - [x] **SA-020** `INFO` · A10 — An instance whose reset threw is returned to the pool ([details](#sa-020)) — fixed in #258
-- [x] **SA-021** `INFO` · A08 — Upstream: Kotlin's default JSR-223 factory unpacks fat-jar classpaths into a racy temp directory *(PLAUSIBLE)* ([details](#sa-021)) — documented in #258; not yet reported upstream
+- [x] **SA-021** `INFO` · A08 — Upstream: Kotlin's default JSR-223 factory unpacks fat-jar classpaths into a racy temp directory *(PLAUSIBLE)* ([details](#sa-021)) — documented in #258; the workaround #258 gave proved not to work under K2, and #261 corrected the README (unpacking reproduced, race not); not yet reported upstream
 
 ### email-utils
 - [x] **SA-022** `LOW` · A08 — README's main webhook examples act on unverified payloads, and its ContentNegotiation route makes verification impossible ([details](#sa-022)) — fixed in #258
@@ -536,6 +536,17 @@ and can read them or swap compile-classpath entries (runtime loading is parent-f
 
 **Fix:** Report upstream; document the consumer workaround
 (`-Dkotlin.jsr223.experimental.resolve.dependencies.from.context.classloader=true`). The library should not set it globally.
+
+**Update (2026-12-05, #261):** that workaround does not work. In 2.5.0 the JSR-223 engine always compiles with
+`K2ReplCompiler` (kotlin-scripting-jvm-host `KotlinJsr223ScriptEngineImpl.kt:84`), and the property only swaps the
+factory's unpacked classpath for a `JvmDependencyFromClassLoader`, which `K2ReplCompiler.createCompilationState`
+expands with `scriptCompilationClasspathFromContext(..., unpackJarCollections = true)` (`K2ReplCompiler.kt:166-170`).
+A scratch spec reproduced it: with a fake Spring Boot jar (`BOOT-INF/classes`, `BOOT-INF/lib/inner.jar`) as the
+context class loader, evaluating `1 + 1` through the default engine created an `unpackedJarCollections…tmp` directory
+holding the unpacked jar, with the property unset and with it set to `true`. The race itself was not reproduced, and
+`jvmClasspathUtil.kt` is unchanged on Kotlin's master. script-utils-kotlin's README now recommends a `java.io.tmpdir`
+only the application's user can write (or a container, systemd's `PrivateTmp`, or a classpath that is not a fat jar)
+and says the property does not help.
 
 ### email-utils
 
