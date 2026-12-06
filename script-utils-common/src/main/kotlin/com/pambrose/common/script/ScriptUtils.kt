@@ -50,21 +50,27 @@ object ScriptUtils {
    * Resets the context of this [ScriptEngine] by creating a new [SimpleScriptContext]
    * with fresh bindings.
    *
-   * The engine-scope bindings being replaced are cleared first. Some engines keep the context of their last evaluation
-   * until the next one, as the Kotlin engine (with its REPL state) and Jython do, so otherwise everything bound in
-   * that scope would stay reachable while the engine sat idle. The global-scope bindings being replaced are left as
-   * they are, since `ScriptEngineManager` gives the same ones to every engine it creates.
+   * The bindings being replaced are left as they are, since the caller may still use them or share them with other
+   * engines. Some engines keep the context of their last evaluation until the next one, as the Kotlin engine (with its
+   * REPL state) and Jython do, so everything bound in the old engine scope stays reachable until the engine next
+   * evaluates; clear those bindings first to release it sooner. [AbstractScript] and [AbstractExprEvaluator], which
+   * own their engines' bindings, do.
    *
    * @param nullGlobalContext if `true`, sets the global scope bindings to `null`;
    *   otherwise creates new empty bindings for the global scope
    */
   fun ScriptEngine.resetContext(nullGlobalContext: Boolean = false) {
-    getBindings(ENGINE_SCOPE)?.clear()
     context =
       SimpleScriptContext()
         .apply {
           setBindings(createBindings(), ENGINE_SCOPE)
           setBindings(if (nullGlobalContext) null else createBindings(), GLOBAL_SCOPE)
         }
+  }
+
+  // resetContext for an engine whose engine-scope bindings the library owns, which it empties first (see above).
+  internal fun ScriptEngine.clearAndResetContext(nullGlobalContext: Boolean) {
+    engineBindings.clear()
+    resetContext(nullGlobalContext)
   }
 }

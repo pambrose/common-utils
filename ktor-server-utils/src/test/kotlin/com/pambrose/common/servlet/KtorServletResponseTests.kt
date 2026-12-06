@@ -26,6 +26,7 @@ class KtorServletResponseTests : StringSpec() {
     redirectTests()
     committedTests()
     specContractTests()
+    staleWriterTests()
   }
 
   private fun statusTests() {
@@ -454,6 +455,55 @@ class KtorServletResponseTests : StringSpec() {
       response.characterEncoding shouldBe "ISO-8859-1"
       response.writer.print("text")
       response.getBodyBytes().toString(Charsets.UTF_8) shouldBe "text"
+    }
+  }
+
+  // A servlet container lets a servlet keep writing to a writer it obtained before reset().
+  private fun staleWriterTests() {
+    "a writer obtained before reset still writes to the body" {
+      val response = KtorServletResponse()
+      val writer = response.writer
+      writer.print("discarded")
+      response.reset()
+      response.status = HttpServletResponse.SC_INTERNAL_SERVER_ERROR
+      writer.print("error")
+      response.getBodySize() shouldBe 5
+      response.getBodyBytes().toString(Charsets.UTF_8) shouldBe "error"
+    }
+
+    "getWriter after reset returns the same writer while the character encoding is unchanged" {
+      val response = KtorServletResponse()
+      val writer = response.writer
+      response.reset()
+      response.writer shouldBeSameInstanceAs writer
+    }
+
+    "writers obtained before and after reset keep their own encodings, and their text keeps its order" {
+      val response = KtorServletResponse()
+      val utf8 = response.writer
+      response.reset()
+      response.characterEncoding = "ISO-8859-1"
+      val latin1 = response.writer
+      latin1.print("\u00e9")
+      utf8.print("\u00e9")
+      latin1.print("!")
+      response.getBodyBytes() shouldBe byteArrayOf(0xE9.toByte(), 0xC3.toByte(), 0xA9.toByte(), '!'.code.toByte())
+    }
+
+    "a surrogate pair written in two parts is encoded whole" {
+      val response = KtorServletResponse()
+      response.writer.print('\uD83D')
+      response.writer.print('\uDE00')
+      response.getBodyBytes() shouldBe "\uD83D\uDE00".toByteArray(Charsets.UTF_8)
+    }
+
+    "sendError discards what a writer obtained before reset has written" {
+      val response = KtorServletResponse()
+      val writer = response.writer
+      response.reset()
+      writer.print("stale")
+      response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "failed")
+      response.getBodyBytes().toString(Charsets.UTF_8) shouldBe "failed"
     }
   }
 }

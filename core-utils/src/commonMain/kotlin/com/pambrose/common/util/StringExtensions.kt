@@ -471,7 +471,9 @@ private const val MASKED_CREDENTIALS = "$MASK:$MASK"
  *   SQL Server's. The key must follow `?`, `&` or `;` directly and be followed by `=` directly. A value after `?` or
  *   `&` ends at the next `&` or whitespace, and one after `;` at the next `;` or whitespace or, when it starts with
  *   `{`, after the closing `}` (SQL Server's escape, in which `}}` stands for `}`). So an unencoded space in a
- *   password, an `&` in a query value or a `;` in an unbraced property value ends it early.
+ *   password, an `&` in a query value or a `;` in an unbraced property value ends it early. A quote does not end a
+ *   value, since lenient drivers accept one in a password, so in a quoted or JSON URL the mask runs on past the
+ *   closing quote.
  *
  * Other forms are left as they are: the Oracle `user/pass@host` form, JSON-escaped (`https:\/\/`) and
  * percent-encoded URLs, other keys (such as `pwd`, `sslpassword`, tokens and API keys), and a `password` key that

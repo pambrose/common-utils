@@ -16,6 +16,7 @@
 
 package com.pambrose.common.script
 
+import com.pambrose.common.script.ScriptUtils.clearAndResetContext
 import com.pambrose.common.script.ScriptUtils.resetContext
 
 /**
@@ -76,5 +77,5 @@ abstract class AbstractExprEvaluator(
    *
    * @param nullGlobalContext if `true`, sets the global scope bindings to `null`
    */
-  fun resetContext(nullGlobalContext: Boolean = false) = scriptEngine.resetContext(nullGlobalContext)
+  fun resetContext(nullGlobalContext: Boolean = false) = scriptEngine.clearAndResetContext(nullGlobalContext)
 }

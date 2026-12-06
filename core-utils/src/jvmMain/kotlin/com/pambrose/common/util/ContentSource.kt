@@ -444,7 +444,9 @@ open class GitLabFile(
  * abandons the fetch, and [content] throws a [java.io.InterruptedIOException] with the caller's interrupt status still
  * set, so that, like every failure of [content], it is an [IOException]. When the deadline passes, [content] throws a
  * [java.net.SocketTimeoutException] and the fetch is abandoned: its connection is closed, or, if the fetch is in the
- * middle of a read, the fetch stops when that read returns, which a finite [readTimeout] guarantees.
+ * middle of a read, the fetch stops when that read returns. So that such a read always ends, a [fetchTimeout] also
+ * caps [connectTimeout] and [readTimeout], an infinite one included: no connection attempt or read waits longer than
+ * the whole fetch may take.
  *
  * The exceptions [UrlSource] throws itself name the URL without its user info, query or fragment, which can hold
  * credentials or tokens; those [java.net.HttpURLConnection] throws, such as the `IOException` for a 5xx status, can
@@ -521,12 +523,17 @@ open class UrlSource(
     require(maxBytes >= 0) { "maxBytes must not be negative but was $maxBytes" }
   }
 
+  // This timeout in milliseconds, no longer than the fetchTimeout, so that an abandoned fetch's read always ends:
+  // disconnect() cannot end a read in progress. In both, 0 means no timeout.
+  private fun Int.withinFetchTimeout(): Int =
+    if (fetchTimeoutMillis == 0 || this in 1..fetchTimeoutMillis) this else fetchTimeoutMillis
+
   @get:Throws(IOException::class)
   override val content: String
     get() {
       val connection = URI(source).toURL().openConnection()
-      connection.connectTimeout = connectTimeoutMillis
-      connection.readTimeout = readTimeoutMillis
+      connection.connectTimeout = connectTimeoutMillis.withinFetchTimeout()
+      connection.readTimeout = readTimeoutMillis.withinFetchTimeout()
       if (connection is HttpURLConnection) connection.instanceFollowRedirects = followRedirects
       return if (fetchTimeoutMillis == 0) connection.readContent() else connection.readWithin()
     }
@@ -537,7 +544,7 @@ open class UrlSource(
   // past the deadline. Socket reads ignore interrupts, so the caller cannot simply be interrupted when it passes.
   private fun URLConnection.readWithin(): String {
     val task = FutureTask { readContent() }
-    val worker = Thread(task, "UrlSource fetch").apply { isDaemon = true }
+    val worker = Thread(task, FETCH_THREAD_NAME).apply { isDaemon = true }
     worker.start()
     return try {
       task.get(fetchTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
@@ -645,6 +652,9 @@ open class UrlSource(
 private const val PERMANENT_REDIRECT = 308
 private val REDIRECT_STATUSES = setOf(300, 301, 302, 303, 305, 307, PERMANENT_REDIRECT)
 private const val DISCONNECT_RETRY_MILLIS = 100L
+
+// The name of the thread a fetch with a fetchTimeout runs on.
+internal const val FETCH_THREAD_NAME = "UrlSource fetch"
 
 // The URL without its user info, query or fragment, any of which can hold a credential or a token.
 private fun URL.withoutSecrets() =

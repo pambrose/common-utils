@@ -3,6 +3,7 @@
 package com.pambrose.common.script
 
 import com.pambrose.common.script.ScriptUtils.bindings
+import com.pambrose.common.script.ScriptUtils.clearAndResetContext
 import com.pambrose.common.script.ScriptUtils.engineBindings
 import com.pambrose.common.script.ScriptUtils.globalBindings
 import com.pambrose.common.script.ScriptUtils.resetContext
@@ -60,16 +61,13 @@ class ScriptUtilsTests : StringSpec() {
 
   private fun resetContextTests() {
     "resetContext creates a fresh context" {
-      val oldBindings = SimpleBindings(mutableMapOf<String, Any>("key" to 1))
       val engine = mockk<ScriptEngine>(relaxed = true)
       every { engine.createBindings() } returns SimpleBindings()
-      every { engine.getBindings(ScriptContext.ENGINE_SCOPE) } returns oldBindings
 
       engine.resetContext()
 
       verify { engine.createBindings() }
       verify { engine.context = any() }
-      oldBindings.isEmpty() shouldBe true
     }
 
     "resetContext replaces the bindings in both scopes" {
@@ -101,16 +99,27 @@ class ScriptUtilsTests : StringSpec() {
   }
 
   private fun releaseTests() {
+    // The engine bindings may be the caller's own, or shared with other engines, so they are not its to empty.
+    "resetContext leaves the engine bindings it replaces as they are" {
+      val shared = SimpleBindings(mutableMapOf<String, Any>("cfg" to "config"))
+      val engine = FakeScriptEngineFactory().scriptEngine
+      engine.setBindings(shared, ScriptContext.ENGINE_SCOPE)
+
+      engine.resetContext()
+
+      shared["cfg"] shouldBe "config"
+    }
+
     // The Kotlin and Jython engines keep the context of their last evaluation until the next one, so the bindings a
-    // reset replaced stayed reachable through it.
-    "resetContext empties the engine bindings it replaces" {
+    // reset replaced stayed reachable through it. The library empties those of the engines it owns.
+    "clearAndResetContext empties the engine bindings it replaces" {
       val engine = FakeScriptEngineFactory().scriptEngine as FakeScriptEngine
       engine.resetContext()
       engine.put("key", "value")
       engine.eval("key") shouldBe "value"
       val previous = engine.lastContext.shouldNotBeNull()
 
-      engine.resetContext()
+      engine.clearAndResetContext(nullGlobalContext = false)
 
       previous.getBindings(ScriptContext.ENGINE_SCOPE).isEmpty() shouldBe true
       (engine.context === previous) shouldBe false
