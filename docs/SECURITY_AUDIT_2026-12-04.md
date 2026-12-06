@@ -111,7 +111,7 @@ coordinates, 993 graph packages: 0 affected). No secrets are committed.
 - [x] **SA-018** `INFO` · A01 — Pool resets clear bindings only; Jython interpreter and JVM-global state carry over, yet the READMEs promise "full isolation" ([details](#sa-018)) — fixed in #258
 - [x] **SA-019** `INFO` · A05 — Evaluators have no data channel, the README's deny-list guard example models text filtering as a restriction, and the Kotlin README lacks a Security section ([details](#sa-019)) — fixed in #258
 - [x] **SA-020** `INFO` · A10 — An instance whose reset threw is returned to the pool ([details](#sa-020)) — fixed in #258
-- [x] **SA-021** `INFO` · A08 — Upstream: Kotlin's default JSR-223 factory unpacks fat-jar classpaths into a racy temp directory *(PLAUSIBLE)* ([details](#sa-021)) — documented in #258; the workaround #258 gave proved not to work under K2, and #261 corrected the README (unpacking reproduced, race not); not yet reported upstream
+- [x] **SA-021** `INFO` · A08 — Upstream: Kotlin's default JSR-223 factory unpacks fat-jar classpaths into a racy temp directory *(PLAUSIBLE)* ([details](#sa-021)) — documented in #258; the workaround #258 gave proved not to work under K2, and #261 corrected the README (unpacking reproduced, race not); reported upstream as KT-92404 (a private YouTrack security issue)
 
 ### email-utils
 - [x] **SA-022** `LOW` · A08 — README's main webhook examples act on unverified payloads, and its ContentNegotiation route makes verification impossible ([details](#sa-022)) — fixed in #258
@@ -547,6 +547,10 @@ holding the unpacked jar, with the property unset and with it set to `true`. The
 `jvmClasspathUtil.kt` is unchanged on Kotlin's master. script-utils-kotlin's README now recommends a `java.io.tmpdir`
 only the application's user can write (or a container, systemd's `PrivateTmp`, or a classpath that is not a fat jar)
 and says the property does not help.
+
+**Reported upstream (2026-12-05):** KT-92404 on JetBrains' YouTrack, filed as a security problem, so it stays private
+until JetBrains publishes it. When it is fixed (an atomic `Files.createTempDirectory` in `jvmClasspathUtil.kt`), the
+README's "Fat jars and the temporary directory" caveat can name the first Kotlin release with the fix.
 
 ### email-utils
 
