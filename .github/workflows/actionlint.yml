@@ -2,9 +2,9 @@ name: actionlint
 
 on:
   push:
-    branches: [master]
+    branches: [develop, master]
   pull_request:
-    branches: [master]
+    branches: [develop, master]
 
 permissions:
   contents: read

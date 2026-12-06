@@ -1,7 +1,8 @@
 name: Weekly
 
-# Checks too slow, or too far from a change, to run on every pull request. A failed run leaves a failed check on
-# master's HEAD, which `make release-check` refuses, as it would any other. Run it by hand from the Actions tab too.
+# Checks too slow, or too far from a change, to run on every pull request. A scheduled run checks master, the default
+# branch and the last release, and a failed one leaves a failed check on master's HEAD, which `make release-check`
+# refuses when it releases that commit, as it would any other. Run it by hand from the Actions tab, on any branch, too.
 on:
   schedule:
     - cron: '53 6 * * 1'

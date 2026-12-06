@@ -2,9 +2,9 @@ name: zizmor
 
 on:
   push:
-    branches: [master]
+    branches: [develop, master]
   pull_request:
-    branches: [master]
+    branches: [develop, master]
 
 # Findings are reported as annotations and fail the job, rather than going to code scanning as SARIF, so the job
 # needs no security-events: write and behaves the same on Dependabot and fork pull requests. The online audits

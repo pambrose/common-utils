@@ -1,4 +1,8 @@
 # Dependabot version updates. Security updates are enabled separately in the repository settings.
+# Each version update goes to develop, where pull requests go (see AGENTS.md's Branches). A security update ignores
+# target-branch and always opens against master, the default branch; its pull request fails the Base Branch check
+# until it's retargeted with `gh pr edit <number> --base develop`. Dependabot reads this file from master, so a change
+# to it takes effect when the next release fast-forwards master.
 # https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
 version: 2
 
@@ -6,6 +10,7 @@ updates:
   # Libraries and plugins in gradle/libs.versions.toml, plus the Gradle wrapper
   # (gradle-wrapper.properties, gradle-wrapper.jar, gradlew, gradlew.bat).
   - package-ecosystem: gradle
+    target-branch: develop
     directory: "/"
     schedule:
       interval: weekly
@@ -51,6 +56,7 @@ updates:
       default-days: 7
 
   - package-ecosystem: github-actions
+    target-branch: develop
     directory: "/"
     schedule:
       interval: weekly
