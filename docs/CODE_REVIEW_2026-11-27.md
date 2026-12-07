@@ -82,7 +82,7 @@
 
 ### guava-utils
 - [x] **R3-021** `LOW` · API — `ByteArray.unzip` and `Semaphore.withLock` omit `@Throws` for checked exceptions, while mangled Kotlin-`Duration` overloads keep unreachable `@Throws` (follows RV-046) ([details](#r3-021)) — fixed in #245
-- [ ] **R3-022** `LOW` · API — `Service.genericServiceListener` leaks mutable `GuavaDsl.ServiceListenerHelper` as its public return type instead of `Service.Listener` ([details](#r3-022)) — Kotlin side fixed in #245 (Kotlin callers get `Service.Listener`); the Java return type changes in 6.0.0
+- [x] **R3-022** `LOW` · API — `Service.genericServiceListener` leaks mutable `GuavaDsl.ServiceListenerHelper` as its public return type instead of `Service.Listener` ([details](#r3-022)) — Kotlin side fixed in #245 (Kotlin callers get `Service.Listener`); Java return type fixed in #259 (6.0.0)
 
 ### zipkin-utils
 - [x] **R3-023** `LOW` · docs — `zipkin-utils/README.md` example calls deprecated `AsyncReporter.create(Sender)` and leaks `reporter` and `sender` ([details](#r3-023)) — fixed in #245
@@ -125,7 +125,7 @@
 - [x] **R3-052** `LOW` · security — `JettyDsl.servletContextHandler` sets no error handler, so a servlet exception's class and message reach the client on Jetty's default 500 page (follows R3-015) ([details](#r3-052)) — fixed in #245
 
 ### Cross-module API surface
-- [ ] **R3-045** `LOW` · API — Six empty public `Companion` objects remain in the published ABI across `guava-utils`, `script-utils-common`, and `service-utils` (follows RV-078) ([details](#r3-045)) — deprecated in #245; made private in 6.0.0
+- [x] **R3-045** `LOW` · API — Six empty public `Companion` objects remain in the published ABI across `guava-utils`, `script-utils-common`, and `service-utils` (follows RV-078) ([details](#r3-045)) — deprecated in #245; made private in #259 (6.0.0)
 
 ### Build & publishing
 - [x] **R3-046** `LOW` · build — Four modules (`zipkin-utils`, `redis-utils`, `guava-utils`, `grpc-utils`) still export `:core-utils` as `api` without exposing any `core-utils` types (follows RV-079) ([details](#r3-046)) — fixed in #245
