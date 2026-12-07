@@ -21,13 +21,8 @@ package com.pambrose.util
 import com.pambrose.common.util.maskUrlCredentials
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.measureTime
 
 // SA-003: maskUrlCredentials masked only user:pass@ in a URL authority, so the JDBC forms that carry the password in
 // a query parameter or a ;-separated property were logged in the clear.
@@ -151,49 +146,19 @@ class MaskUrlCredentialsTests : StringSpec() {
     }
   }
 
-  // Each subject is GROWTH times as long as the one before, so a linear scan takes about GROWTH times as long and a
-  // quadratic one about GROWTH² times. A subject fails when it takes MAX_SLOWDOWN times as long as the one before,
-  // rather than at a fixed bound, which a linear scan failed on a slow platform: Kotlin/Native's debug test binary took
-  // 1.16 s over 677,450 characters on a busy macOS runner. Only a subject that took MIN_TIMED is compared with, since
-  // timer and scheduler noise swamp a shorter time, so on a fast platform a regression fails as soon as its times
-  // reach that. HANG_BOUND caps every subject, so a regression fails instead of hanging on the largest.
-  private fun shouldStayFast(subjectOf: (Int) -> String) {
-    var previous = Duration.ZERO
-    var length = MIN_SUBJECT_LENGTH
-    while (length <= MAX_SUBJECT_LENGTH) {
-      val subject = subjectOf(length)
-      val bound = if (previous < MIN_TIMED) HANG_BOUND else minOf(HANG_BOUND, previous * MAX_SLOWDOWN)
-      val elapsed = timeToMask(subject, bound)
-      withClue("'${subject.take(20)}...' at length ${subject.length} took $elapsed, and $previous at 1/$GROWTH of it") {
-        elapsed shouldBeLessThan bound
-      }
-      previous = elapsed
-      length *= GROWTH
-    }
-  }
-
-  // The time of the first of ATTEMPTS runs to finish within bound, or the fastest when none does, so a GC pause or a
-  // busy runner would have to slow every attempt to fail the test. A run past HANG_BOUND isn't repeated.
-  private fun timeToMask(
-    subject: String,
-    bound: Duration,
-  ): Duration {
-    var fastest = Duration.INFINITE
-    repeat(ATTEMPTS) {
-      val elapsed = measureTime { subject.maskUrlCredentials() }
-      if (elapsed < bound || elapsed >= HANG_BOUND) return elapsed
-      fastest = minOf(fastest, elapsed)
-    }
-    return fastest
-  }
+  // Each subject is 4 times as long as the one before, which shouldTakeLinearTime compares it with. The regressions
+  // these guard against are quadratic, so a step takes about 16 times as long as the one before, and fails within
+  // seconds instead of hanging.
+  private fun shouldStayFast(subjectOf: (Int) -> String) =
+    shouldTakeLinearTime(
+      lengths = generateSequence(MIN_SUBJECT_LENGTH) { it * GROWTH }.takeWhile { it <= MAX_SUBJECT_LENGTH },
+      subjectOf = subjectOf,
+      describe = { "'${it.take(20)}...'" },
+    ) { it.maskUrlCredentials() }
 
   private companion object {
     const val GROWTH = 4
     const val MIN_SUBJECT_LENGTH = 1_024
     const val MAX_SUBJECT_LENGTH = 1_048_576
-    const val MAX_SLOWDOWN = 10
-    const val ATTEMPTS = 3
-    val MIN_TIMED = 20.milliseconds
-    val HANG_BOUND = 10.seconds
   }
 }
