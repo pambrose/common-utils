@@ -20,16 +20,13 @@ package com.pambrose.util
 
 import com.pambrose.common.util.asRegex
 import com.pambrose.common.util.toPattern
-import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotMatch
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.measureTimedValue
 
 /**
  * SA-001: `toPattern` used to turn every `*` into `.*`, so a glob with k stars took about n^k steps to fail against
@@ -216,26 +213,24 @@ class GlobPatternTests : StringSpec() {
     expected: Boolean,
     probe: Regex.(String) -> Boolean = { matches(it) },
     subjectOf: (Int) -> String,
-  ) = shouldStayFast(expected, "'${pattern.take(60)}'") { length -> probe(subjectOf(length)) }
+  ) = shouldTakeLinearTime(subjectLengths(), subjectOf, describe = { "'${pattern.take(60)}'" }, HANG_BOUND) {
+    probe(it) shouldBe expected
+  }
 
-  // Grows the length by an eighth at a time and fails at the first one that takes longer than TIME_BOUND. A
-  // regression therefore fails after a few multiples of that bound instead of hanging on the largest subject, and the
-  // fixed code still reaches subjects of tens of thousands of characters.
   private fun shouldStayFast(
     expected: Boolean,
     label: String,
     matchAt: (length: Int) -> Boolean,
-  ) {
-    var length = MIN_SUBJECT_LENGTH
-    while (length <= MAX_SUBJECT_LENGTH) {
-      val (matched, elapsed) = measureTimedValue { matchAt(length) }
-      withClue("$label at length $length took $elapsed") {
-        matched shouldBe expected
-        elapsed shouldBeLessThan TIME_BOUND
-      }
-      length += length / 8
-    }
+  ) = shouldTakeLinearTime(subjectLengths(), subjectOf = { it }, describe = { label }, HANG_BOUND) {
+    matchAt(it) shouldBe expected
   }
+
+  // The length grows by an eighth at a time. The old patterns took time like n^k for k stars, so a regression takes
+  // about 1.125^k times as long at each step (2.6 times for eight stars), and fails within a few multiples of
+  // HANG_BOUND instead of hanging on the longest subject. The fixed code still reaches subjects of tens of thousands of
+  // characters.
+  private fun subjectLengths() =
+    generateSequence(MIN_SUBJECT_LENGTH) { it + it / 8 }.takeWhile { it <= MAX_SUBJECT_LENGTH }
 
   // The pattern toPattern writes for a segment between two stars that is the groupNumber-th such segment.
   private fun firstOccurrence(
@@ -294,7 +289,10 @@ class GlobPatternTests : StringSpec() {
   private companion object {
     const val MIN_SUBJECT_LENGTH = 16
     const val MAX_SUBJECT_LENGTH = 40_000
-    val TIME_BOUND = 1.seconds
+
+    // Every subject took under 15 ms on each platform on an M-series Mac, and a backtracking regression grows about
+    // 2.6 times a step, so it fails within seconds.
+    val HANG_BOUND = 2.seconds
 
     const val SEED = 1_234_567
     const val RANDOM_GLOBS = 400
