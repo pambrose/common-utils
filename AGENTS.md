@@ -8,13 +8,14 @@ Multi-module Kotlin/Java utility library (19 modules, plus the `common-utils-bom
 cases. Published on Maven Central.
 
 Three modules are Kotlin Multiplatform (KMP): **core-utils**, **json-utils**, and **ktor-client-utils**. They target
-JVM, JS, wasmJs, and Native (iOS/macOS/tvOS/watchOS/Linux/Windows). Portable code lives in `src/commonMain`, JVM-bound
-code in `src/jvmMain` (the JVM artifact keeps the full pre-KMP API). All other modules are plain Kotlin/JVM. Most depend
-on core-utils' jvm variant via ordinary project dependencies. json-utils, email-utils, recaptcha-utils,
-script-utils-common (and through it the script-utils-* engines) and service-utils export it as `api`. grpc-utils
-takes it as `implementation`, since no core-utils type is in its public API. guava-utils, redis-utils and zipkin-utils
-do not depend on it, and declare what they use themselves (kotlin-logging, kotlinx-coroutines), as `api` where it is
-in their API (guava-utils' `KLogger`). jetty-utils, dropwizard-utils, prometheus-utils, exposed-utils and
+JVM, JS, wasmJs, and Native (iOS/macOS/tvOS/watchOS/Linux/Windows), and every build compiles and tests all of them, but
+since 6.1.0 only the jvm and js artifacts are published (see `publishedKmpTargets` below). Portable code lives in
+`src/commonMain`, JVM-bound code in `src/jvmMain` (the JVM artifact keeps the full pre-KMP API). All other modules are
+plain Kotlin/JVM. Most depend on core-utils' jvm variant via ordinary project dependencies. json-utils, email-utils,
+recaptcha-utils, script-utils-common (and through it the script-utils-* engines) and service-utils export it as `api`.
+grpc-utils takes it as `implementation`, since no core-utils type is in its public API. guava-utils, redis-utils and
+zipkin-utils do not depend on it, and declare what they use themselves (kotlin-logging, kotlinx-coroutines), as `api`
+where it is in their API (guava-utils' `KLogger`). jetty-utils, dropwizard-utils, prometheus-utils, exposed-utils and
 ktor-server-utils do not depend on core-utils (they declare kotlin-logging directly where they log), and neither does
 ktor-client-utils. Don't add core-utils to a module for one helper: as `api`, every consumer inherits its whole `api`
 surface.
@@ -180,6 +181,15 @@ The root `build.gradle.kts` applies a shared set of plugins to every subproject 
 - `configureTestingVersions()` - sets the Kotest and logback versions that `com.pambrose.testing` adds to the JVM
   modules to the catalog's (kotlin/jvm modules)
 - `configureKotlinMultiplatform()` - full KMP target list, opt-ins, and, through `configureKmpTests()`, JUnit Platform for `jvmTest` (modules listed in `kmpModuleNames`).
+  Its `declareKmpTargets()` declares only the targets in `publishedKmpTargets` (jvm and js) when the build runs with
+  `-PpublishedTargetsOnly`, which every Gradle run that publishes passes: the Makefile's publish targets and
+  `make smoke-test` (through `PUBLISHED_TARGETS_ONLY`) and the Test workflow's local publish. Leaving a target
+  undeclared, rather than skipping its publish task, keeps it out of the root artifact's Gradle module metadata too,
+  which would otherwise point consumers at an artifact that was never uploaded. Other builds declare every target. A
+  target added to `publishedKmpTargets` needs its artifact suffix in the Makefile's `MAVEN_ARTIFACTS` and a target in
+  `smoke-test/`. A source-set block for a target that a publishing build leaves out must use
+  `matching { it.name == "…" }`, as ktor-client-utils' `nativeTest` does, since the accessor fails when the source set
+  doesn't exist. Don't run `updateKotlinAbi` with the property, which would drop the other targets from the dumps.
   `configureKmpTests()` also runs their test tasks in up to eight forks, or in one on GitHub-hosted runners (detected
   through `RUNNER_ENVIRONMENT`), so the timing-sensitive specs don't race other test JVMs for CPU in CI; the JVM
   modules keep Gradle's default of one fork
@@ -372,8 +382,8 @@ passes. Run either by hand from the Actions tab to check `develop`. Neither work
 `smoke-test/` is a separate Gradle build, not included in `settings.gradle.kts`, that consumes the artifacts the
 `test` job publishes to the local Maven repository (`make smoke-test` publishes them to `build/ci-m2` and passes
 the same `-Dmaven.repo.local`). It resolves the KMP modules through their Gradle module metadata and the JVM
-modules, versionless, through the BOM, compiles for jvm, js, wasmJs and linuxX64 (the targets a Linux host
-publishes, which is why the publish step adds the js, wasmJs and linuxX64 publications), and `runJvm` loads one class
+modules, versionless, through the BOM, compiles for jvm and js (the published targets: both publish with
+`-PpublishedTargetsOnly`), and `runJvm` loads one class
 from every JVM module. The ABI dumps check declarations; this checks the POMs and module metadata that ship them.
 - It reads the version from `gradle.properties`, the modules from `settings.gradle.kts` and `kmpModuleNames`, and
   Kotlin from the catalog, so a new module is resolved without an edit. A new JVM module's class belongs in

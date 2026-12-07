@@ -19,9 +19,10 @@ development. Each module focuses on a specific domain or framework, providing ex
 classes that reduce boilerplate code and improve developer productivity.
 
 Three modules — **core-utils**, **json-utils**, and **ktor-client-utils** — are built with
-[Kotlin Multiplatform](https://kotlinlang.org/docs/multiplatform.html) and can be used from JVM, JS, wasmJs, and
-Native (iOS/macOS/tvOS/watchOS/Linux/Windows) projects. Their portable APIs live in `commonMain`; JVM-specific
-functions (e.g. hashing, URL codecs, classpath resources) remain available to JVM consumers unchanged via `jvmMain`.
+[Kotlin Multiplatform](https://kotlinlang.org/docs/multiplatform.html) and published for JVM and JS projects. Their
+portable APIs live in `commonMain`; JVM-specific functions (e.g. hashing, URL codecs, classpath resources) remain
+available to JVM consumers unchanged via `jvmMain`. Releases up to 6.0.0 also published wasmJs and Native
+(iOS/macOS/tvOS/watchOS/Linux/Windows) artifacts. The code is still built and tested on those targets.
 The remaining modules are JVM-only, as they integrate JVM-specific frameworks.
 
 ## Module Structure
@@ -86,8 +87,7 @@ Ktor HTTP client enhancements.
 
 - Client configuration DSL
 - Request/response utilities
-- No bundled engine: add one (CIO, Darwin, Curl, WinHttp) on the JVM and Native; js and wasmJs use Ktor's own
-  Js engine
+- No bundled engine: add one (such as CIO) on the JVM; JS uses Ktor's own Js engine
 
 #### [**ktor-server-utils**](ktor-server-utils/README.md)
 

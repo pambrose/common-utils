@@ -24,9 +24,10 @@ kotlin {
             runtimeOnly(libs.logback.classic)
         }
         // Kotlin/Native has no fallback engine (js and wasmJs use ktor-client-core's bundled Js engine), so the
-        // specs that let KtorDsl create its own client need one here too.
-        nativeTest.dependencies {
-            implementation(libs.ktor.client.cio)
+        // specs that let KtorDsl create its own client need one here too. A publishing build
+        // (-PpublishedTargetsOnly) declares no native target, so it has no nativeTest.
+        matching { it.name == "nativeTest" }.configureEach {
+            dependencies { implementation(libs.ktor.client.cio) }
         }
     }
 }
