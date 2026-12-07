@@ -3,7 +3,7 @@
 Extensions for working with `kotlinx.serialization`'s `JsonElement`: typed value access, key and path
 navigation, conversion helpers, and a set of pre-configured `Json` formats.
 
-**Multiplatform** — this module targets JVM, JS, wasmJs and Native.
+**Multiplatform** — this module is published for JVM and JS (wasmJs and Native artifacts only up to 6.0.0).
 
 Type checks (`isObject`, `isArray`, `isString`, …) and simple accessors (`stringValue`, `intValue`, …) are
 **properties**, so they are used without parentheses. The `vararg keys` forms are functions.

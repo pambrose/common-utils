@@ -4,9 +4,9 @@ Foundational Kotlin extensions and utilities used by every other module in this 
 number, collection and date helpers, atomics and delegates, plus JVM-only I/O, hashing, reflection and
 content-source support.
 
-**Multiplatform** — portable APIs live in `commonMain` and target JVM, JS, wasmJs and Native. JVM-bound
-APIs (hashing, URL codecs, serialization, classpath resources, reflection) live in `jvmMain` and remain
-available to JVM consumers unchanged.
+**Multiplatform** — portable APIs live in `commonMain` and are published for JVM and JS (wasmJs and Native
+artifacts only up to 6.0.0). JVM-bound APIs (hashing, URL codecs, serialization, classpath resources, reflection)
+live in `jvmMain` and remain available to JVM consumers unchanged.
 
 ## Features
 

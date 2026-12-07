@@ -10,8 +10,8 @@
 - Kotlin: 2.5.0, JVM 17
 - Base package: com.pambrose.common.*
 - Install: `implementation("com.pambrose.common-utils:<module>:6.0.0")`
-- Multiplatform: core-utils, json-utils, and ktor-client-utils are Kotlin Multiplatform (JVM, JS, wasmJs,
-  Native — iOS/macOS/tvOS/watchOS/Linux/Windows); all other modules are JVM-only
+- Multiplatform: core-utils, json-utils, and ktor-client-utils are Kotlin Multiplatform, published for JVM and JS
+  (wasmJs and Native artifacts only up to 6.0.0); all other modules are JVM-only
 - Maven (non-Gradle) consumers of the three multiplatform modules must use the `-jvm` artifact
   (e.g. `core-utils-jvm`); Gradle resolves the correct variant from the root coordinate
 
@@ -25,7 +25,7 @@ Use core-utils for general Kotlin/Java utility needs. Other modules target speci
 - [exposed-utils](exposed-utils/README.md): JetBrains Exposed SQL extensions. Use for custom SQL expressions, UPSERT, timed transactions, ResultRow helpers. Depends on: kotlin-logging.
 - [redis-utils](redis-utils/README.md): Jedis client extensions. Use for Redis connection management and common operation patterns. Depends on: Jedis (`api`); not core-utils, so add it yourself to call it.
 - [ktor-server-utils](ktor-server-utils/README.md): Ktor server extensions. Use for Heroku HTTPS redirect, response utilities, servlet integration. No longer depends on core-utils as of 4.0.0.
-- [ktor-client-utils](ktor-client-utils/README.md): Ktor HTTP client DSL (multiplatform; `blockingGet` is JVM-only). Use for client configuration and request/response utilities. Declares no HTTP engine: js/wasmJs fall back to ktor-client-core's Js engine, but JVM and Native consumers must add one (CIO, Darwin, Curl, WinHttp) before the DSL creates a client. Depends on: ktor-client-core.
+- [ktor-client-utils](ktor-client-utils/README.md): Ktor HTTP client DSL (multiplatform; `blockingGet` is JVM-only). Use for client configuration and request/response utilities. Declares no HTTP engine: JS falls back to ktor-client-core's Js engine, but JVM consumers must add one (such as CIO) before the DSL creates a client. Depends on: ktor-client-core.
 - [jetty-utils](jetty-utils/README.md): Jetty 12 (EE11) server DSL. Use for server config, lambda-based servlets (Jakarta Servlet 6.1), version endpoints. Depends on: Jetty EE11 servlet.
 - [grpc-utils](grpc-utils/README.md): gRPC channel/server DSL. Use for TLS/SSL setup, server lifecycle, StreamObserver helpers. Ships the netty-tcnative BoringSSL native jars for Linux, macOS and Windows, so TLS uses OpenSSL there and the JDK provider elsewhere. Depends on: grpc-stub and grpc-netty (`api`); core-utils only as `implementation` since 5.4.0, so add core-utils yourself to call it.
 - [dropwizard-utils](dropwizard-utils/README.md): Dropwizard health-check DSL and ready-made backlog/map-size health checks. Depends on: Dropwizard metrics-healthchecks.

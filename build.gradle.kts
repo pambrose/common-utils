@@ -258,6 +258,13 @@ val kmpModuleNames = setOf(
     "ktor-client-utils",
 )
 
+// The KMP targets whose artifacts get published, besides each module's root multiplatform artifact. A build run with
+// -PpublishedTargetsOnly, as every publishing target in the Makefile and the Test workflow's local publish are,
+// declares only these (see declareKmpTargets()), so its publications, and the targets its root Gradle module metadata
+// names, are these alone. Every other build declares every target, so CI still compiles and tests them all.
+val publishedKmpTargets = setOf("jvm", "js")
+val publishedTargetsOnly = providers.gradleProperty("publishedTargetsOnly").isPresent
+
 // The pambrose convention plugins assume the kotlin/jvm plugin, so KMP modules apply
 // the raw kotlinter plugin instead and get the equivalent configuration inline below.
 val jvmPluginIds = listOf(
@@ -405,21 +412,7 @@ fun Project.configureKotlinMultiplatform() {
         // by default), so regenerate the dumps on macOS, which compiles every target.
         abiValidation()
 
-        jvm()
-        js { nodejs() }
-        wasmJs { nodejs() }
-        macosArm64()
-        iosArm64()
-        iosX64()
-        iosSimulatorArm64()
-        tvosArm64()
-        tvosSimulatorArm64()
-        watchosArm64()
-        watchosSimulatorArm64()
-        watchosDeviceArm64()
-        linuxX64()
-        linuxArm64()
-        mingwX64()
+        declareKmpTargets()
 
         sourceSets.configureEach {
             experimentalOptIns.forEach {
@@ -460,6 +453,31 @@ fun Project.configureKotlinMultiplatform() {
     }
 
     configureKmpTests()
+}
+
+// Declares every KMP target, or with -PpublishedTargetsOnly only those in publishedKmpTargets.
+fun KotlinMultiplatformExtension.declareKmpTargets() {
+    val targets = mapOf<String, () -> Unit>(
+        "jvm" to { jvm() },
+        "js" to { js { nodejs() } },
+        "wasmJs" to { wasmJs { nodejs() } },
+        "macosArm64" to { macosArm64() },
+        "iosArm64" to { iosArm64() },
+        "iosX64" to { iosX64() },
+        "iosSimulatorArm64" to { iosSimulatorArm64() },
+        "tvosArm64" to { tvosArm64() },
+        "tvosSimulatorArm64" to { tvosSimulatorArm64() },
+        "watchosArm64" to { watchosArm64() },
+        "watchosSimulatorArm64" to { watchosSimulatorArm64() },
+        "watchosDeviceArm64" to { watchosDeviceArm64() },
+        "linuxX64" to { linuxX64() },
+        "linuxArm64" to { linuxArm64() },
+        "mingwX64" to { mingwX64() },
+    )
+    check(targets.keys.containsAll(publishedKmpTargets)) {
+        "publishedKmpTargets names targets that aren't declared: ${publishedKmpTargets - targets.keys}"
+    }
+    targets.filterKeys { !publishedTargetsOnly || it in publishedKmpTargets }.values.forEach { it() }
 }
 
 // `-PtestJdk=<version>` runs the JVM tests (the JVM modules' `test`, the KMP modules' `jvmTest`) on that JDK rather

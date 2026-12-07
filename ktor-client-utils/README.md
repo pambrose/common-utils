@@ -3,7 +3,8 @@
 A small DSL around Ktor's `HttpClient` that handles client creation and lifecycle, plus a blocking GET
 helper on the JVM.
 
-**Multiplatform** — the DSL targets JVM, JS, wasmJs and Native. `blockingGet` is JVM-only.
+**Multiplatform** — the DSL is published for JVM and JS (wasmJs and Native artifacts only up to 6.0.0).
+`blockingGet` is JVM-only.
 
 This module deliberately contains only these helpers; everything else is ordinary Ktor client API.
 
@@ -152,12 +153,10 @@ This module depends on:
 No engine is included, and `newHttpClient` (like `withHttpClient`/`httpClient` without a client) uses whichever
 engine Ktor finds among your dependencies:
 
-| Platform      | Engine                                                                 |
-|---------------|------------------------------------------------------------------------|
-| JVM           | Add one, e.g. `ktor-client-cio`                                        |
-| JS, wasmJs    | None needed: `ktor-client-core` falls back to its bundled Js engine    |
-| Apple         | Add one, e.g. `ktor-client-darwin`                                     |
-| Linux/Windows | Add one, e.g. `ktor-client-curl` (or `ktor-client-winhttp` on Windows) |
+| Platform | Engine                                                              |
+|----------|---------------------------------------------------------------------|
+| JVM      | Add one, e.g. `ktor-client-cio`                                     |
+| JS       | None needed: `ktor-client-core` falls back to its bundled Js engine |
 
 Without an engine, creating a client fails. The cause of the first failure is Ktor's `IllegalStateException`
 ("Failed to find HTTP client engine implementation"), wrapped in the platform's initialization error

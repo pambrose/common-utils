@@ -1,12 +1,10 @@
-@file:OptIn(
-    org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class,
-    org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class,
-)
+@file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
 
 // A consumer of this repository's artifacts as published to the local Maven repository. The Test workflow publishes
 // them to ~/.m2; `make ci` publishes them to build/ci-m2 and passes the same -Dmaven.repo.local here. The consumer
 // resolves them as a user's Gradle build does, the KMP modules through their Gradle module metadata and the JVM
-// modules through the BOM, and compiles against them for each target a Linux host publishes. `runJvm` then loads a
+// modules through the BOM, and compiles against them for each published target: the main build's publishedKmpTargets,
+// jvm and js, which every publish (-PpublishedTargetsOnly) limits the KMP modules to. `runJvm` then loads a
 // class from every JVM module. The ABI dumps cover the declarations; this covers the POMs and module metadata that
 // ship them, which nothing else reads before a release.
 plugins {
@@ -51,8 +49,6 @@ kotlin {
         }
     }
     js { nodejs() }
-    wasmJs { nodejs() }
-    linuxX64()
 
     sourceSets {
         commonMain.dependencies {
@@ -69,5 +65,5 @@ kotlin {
 tasks.register("smokeTest") {
     group = "verification"
     description = "Compiles against the locally published artifacts for every target, then runs the JVM consumer."
-    dependsOn("compileKotlinJs", "compileKotlinWasmJs", "compileKotlinLinuxX64", "runJvm")
+    dependsOn("compileKotlinJs", "runJvm")
 }

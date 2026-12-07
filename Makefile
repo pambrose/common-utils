@@ -19,12 +19,13 @@ RELEASE_BRANCH ?= develop
 # fast-forwards it to the release (release-promote), and nothing else moves it but a hotfix.
 RELEASED_BRANCH := master
 # The artifacts every release publishes to Maven Central, as com.pambrose.common-utils:<artifact>, at one version: every
-# module settings.gradle.kts includes, the BOM among them, and the -jvm artifact of each module in the root build
-# script's kmpModuleNames. Both lists are read from those files, so adding or removing a module needs no change here.
-# The KMP modules also publish an artifact per native, JS and wasm target, which release-check doesn't probe.
+# module settings.gradle.kts includes, the BOM among them, and the -jvm and -js artifacts of each module in the root
+# build script's kmpModuleNames. Both lists are read from those files, so adding or removing a module needs no change
+# here. The suffixes are the root build script's publishedKmpTargets, which PUBLISHED_TARGETS_ONLY limits every publish
+# to; a target added there needs its artifact suffix added here.
 MODULES := $(shell sed -n 's/^include("\(.*\)")$$/\1/p' settings.gradle.kts)
 KMP_MODULES := $(shell sed -n '/^val kmpModuleNames = setOf($$/,/^)$$/s/^ *"\([^"]*\)",*$$/\1/p' build.gradle.kts)
-MAVEN_ARTIFACTS := $(MODULES) $(addsuffix -jvm,$(KMP_MODULES))
+MAVEN_ARTIFACTS := $(MODULES) $(addsuffix -jvm,$(KMP_MODULES)) $(addsuffix -js,$(KMP_MODULES))
 MAVEN_GROUP := com.pambrose.common-utils
 MAVEN_CENTRAL_URL := https://repo1.maven.org/maven2/com/pambrose/common-utils
 # The files a release bumps to the new version besides gradle.properties, CHANGELOG.md and RELEASE_NOTES.md: README.md's
@@ -44,11 +45,10 @@ TEST_JDKS := 21 25
 # The actionlint release `make actionlint`, and through it the actionlint workflow, runs. Dependabot doesn't see it, so
 # bump it by hand.
 ACTIONLINT_VERSION := v1.7.12
-# The publications `make ci` and the Test workflow publish locally: the JVM modules' and the BOM's (maven), and the KMP
-# modules' root and jvm ones, plus the js, wasmJs and linuxX64 ones that the smoke test compiles against.
-LOCAL_PUBLICATIONS := publishMavenPublicationToMavenLocal publishJvmPublicationToMavenLocal \
-	publishKotlinMultiplatformPublicationToMavenLocal publishJsPublicationToMavenLocal \
-	publishWasmJsPublicationToMavenLocal publishLinuxX64PublicationToMavenLocal
+# Passed to every Gradle run that publishes, here and in the Test workflow: the KMP modules then declare only the root
+# build script's publishedKmpTargets (jvm and js), so they publish those targets' artifacts and their root artifact, and
+# nothing else. make tests and CI's other runs declare every target, so all of them are still compiled and tested.
+PUBLISHED_TARGETS_ONLY := -PpublishedTargetsOnly
 
 # The shell command that prints keychain entry $(2) of account $(1).
 keychain = security find-generic-password -a "$(1)" -s "$(2)" -w
@@ -86,10 +86,11 @@ MAVEN_CENTRAL_ENV = \
 # strategy compiles Kotlin in that process, since a Kotlin daemon started from it would inherit them and outlive it.
 # --no-configuration-cache keeps whatever the configuration reads from them out of .gradle/configuration-cache. The
 # single-use daemon's working directory is this checkout, so it runs with gradle.properties' JVM arguments and heap dumps
-# turned off: an OutOfMemoryError would otherwise write its heap, the secrets included, into a .hprof file here.
+# turned off: an OutOfMemoryError would otherwise write its heap, the secrets included, into a .hprof file here. They
+# also carry PUBLISHED_TARGETS_ONLY, so a Maven Central publish uploads only the published KMP targets.
 PUBLISH_JVMARGS := $(shell sed -n 's/^org\.gradle\.jvmargs=//p' gradle.properties) -XX:-HeapDumpOnOutOfMemoryError
 PUBLISH_GRADLE_OPTS := --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=in-process \
-	"-Dorg.gradle.jvmargs=$(PUBLISH_JVMARGS)"
+	"-Dorg.gradle.jvmargs=$(PUBLISH_JVMARGS)" $(PUBLISHED_TARGETS_ONLY)
 
 # The commit a release publishes and tags: HEAD when make starts. It is exported, so every step make release runs gets
 # the same commit: release-check verifies it, and publish-maven-central, release-tag and release-promote act only while
@@ -145,12 +146,13 @@ actionlint: ## Check the GitHub Actions workflows with actionlint (and shellchec
 	@command -v go >/dev/null 2>&1 || { echo "ERROR: Go is not installed (brew install go)" >&2; exit 1; }
 	go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
-# Publishes LOCAL_PUBLICATIONS to build/ci-m2 rather than ~/.m2, so it never shadows released artifacts for other local
-# builds, and skips the javadoc jars' Dokka HTML, as a pull request's run does. Then the smoke-test/ consumer build
-# resolves them from there, compiles against them for jvm, js, wasmJs and linuxX64, and loads a class from every JVM
-# module. It never falls back to Maven Central for this repository's own artifacts.
+# Publishes what a release publishes (PUBLISHED_TARGETS_ONLY) to build/ci-m2 rather than ~/.m2, so it never shadows
+# released artifacts for other local builds, and skips the javadoc jars' Dokka HTML, as a pull request's run does. Then
+# the smoke-test/ consumer build resolves them from there, compiles against them for jvm and js, and loads a class from
+# every JVM module. It never falls back to Maven Central for this repository's own artifacts.
 smoke-test: ## Publish locally (to build/ci-m2) and build and run the smoke-test consumer against it
-	./gradlew $(LOCAL_PUBLICATIONS) -x dokkaGeneratePublicationHtml -Dmaven.repo.local=$(CURDIR)/build/ci-m2
+	./gradlew publishToMavenLocal $(PUBLISHED_TARGETS_ONLY) -x dokkaGeneratePublicationHtml \
+		-Dmaven.repo.local=$(CURDIR)/build/ci-m2
 	./gradlew -p smoke-test smokeTest -Dmaven.repo.local=$(CURDIR)/build/ci-m2
 
 # Runs the jobs of the CI workflows (test.yml, kdocs.yml, zizmor.yml and actionlint.yml) that this host can run, one
@@ -247,10 +249,10 @@ kdocs: ## Generate Dokka HTML documentation
 	./gradlew :dokkaGenerate
 
 publish-local: _require-version ## Install to local Maven repo
-	./gradlew publishToMavenLocal
+	./gradlew publishToMavenLocal $(PUBLISHED_TARGETS_ONLY)
 
 publish-local-snapshot: _require-version ## Install a -SNAPSHOT build to local Maven repo
-	./gradlew -PoverrideVersion=$(VERSION)-SNAPSHOT publishToMavenLocal
+	./gradlew -PoverrideVersion=$(VERSION)-SNAPSHOT publishToMavenLocal $(PUBLISHED_TARGETS_ONLY)
 
 publish-snapshot: _require-version _check-gpg-env _check-maven-central-env ## Publish a -SNAPSHOT to Maven Central
 	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) ./gradlew $(PUBLISH_GRADLE_OPTS) -PoverrideVersion=$(VERSION)-SNAPSHOT publishToMavenCentral
@@ -357,7 +359,7 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 
 _confirm-release:
 	@echo "About to publish $(VERSION) from $$(git rev-parse --short $(RELEASE_SHA)) to Maven Central. A Maven Central release can't be removed."
-	@echo "  $(MAVEN_GROUP):<artifact>:$(VERSION) for these artifacts, plus each KMP module's per-target ones:"
+	@echo "  $(MAVEN_GROUP):<artifact>:$(VERSION) for these artifacts:"
 	@echo "$(MAVEN_ARTIFACTS)" | fold -s -w 100 | sed 's/^/    /'
 	@printf 'Continue? [y/N] ' && read ans && [ "$$ans" = "y" ] || { echo "Nothing published."; exit 1; }
 

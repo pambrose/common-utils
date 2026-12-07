@@ -4,6 +4,14 @@ All notable changes to Common Utils are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- core-utils, json-utils and ktor-client-utils publish only their JVM (`-jvm`) and JS (`-js`) artifacts, besides the
+  root multiplatform artifact, whose Gradle module metadata now names those two targets alone. The wasmJs, iOS, macOS,
+  tvOS, watchOS, Linux and Windows artifacts are no longer published, which cuts a release from 65 artifacts to 26.
+  6.0.0 remains the last release with them. The code is still built and tested on every one of those targets, and the
+  JVM-only modules are unchanged.
+
 ### Build & tooling
 
 - `make test-jdks` runs the JVM tests on JDK 21 and 25, as the Weekly workflow does.
@@ -12,6 +20,10 @@ All notable changes to Common Utils are documented in this file.
   `master` unless it comes from a `hotfix/` branch, and Dependabot's version updates target `develop`. Since
   Dependabot's alerts cover only `master`, `make release-check` judges them against the release commit's dependency
   graph.
+- Every Gradle run that publishes passes `-PpublishedTargetsOnly`, which makes the multiplatform modules declare only
+  the targets in the root build script's `publishedKmpTargets`. The Test workflow's local publish and `make smoke-test`
+  publish the same set, and the smoke test compiles for jvm and js. `make release-check` also checks that no `-js`
+  artifact of the version is on Maven Central yet.
 
 ## [6.0.0] - 2026-12-06
 

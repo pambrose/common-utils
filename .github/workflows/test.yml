@@ -55,21 +55,19 @@ jobs:
         run: ./gradlew build
 
       # Builds the POMs, Gradle module metadata, and sources and javadoc jars, which otherwise surface only at
-      # release time. The JVM modules' publication, and the KMP modules' root and jvm ones; the Apple targets'
-      # publications need a macOS host. No signing key is configured, so nothing is signed.
+      # release time. -PpublishedTargetsOnly limits it to what a release publishes, as the Makefile's
+      # PUBLISHED_TARGETS_ONLY does: the JVM modules' publications and the BOM's, and the KMP modules' root, jvm and js
+      # ones. No signing key is configured, so nothing is signed.
       # Rendering the javadoc jars' Dokka HTML takes over a minute, so pull requests skip it and publish empty javadoc
       # jars: the KDocs workflow already runs Dokka over every module for each pull request, and pushes to develop
       # and master build the javadoc jars in full.
-      # The js, wasmJs and linuxX64 publications are there for the smoke test below.
       - name: Publish to the local Maven repository
         run: >-
-          ./gradlew publishMavenPublicationToMavenLocal publishJvmPublicationToMavenLocal
-          publishKotlinMultiplatformPublicationToMavenLocal publishJsPublicationToMavenLocal
-          publishWasmJsPublicationToMavenLocal publishLinuxX64PublicationToMavenLocal
+          ./gradlew publishToMavenLocal -PpublishedTargetsOnly
           ${{ github.event_name == 'pull_request' && '-x dokkaGeneratePublicationHtml' || '' }}
 
       # A separate consumer build (smoke-test/) resolves what the step above published, through the BOM and the Gradle
-      # module metadata, compiles against it for jvm, js, wasmJs and linuxX64, and loads a class from every JVM module.
+      # module metadata, compiles against it for jvm and js, and loads a class from every JVM module.
       - name: Smoke-test the published artifacts
         run: ./gradlew -p smoke-test smokeTest
 
