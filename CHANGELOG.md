@@ -27,6 +27,11 @@ All notable changes to Common Utils are documented in this file.
 - The root build script no longer raises Dokka's Jackson, on the build classpath or on Dokka's generator and HTML
   publication classpaths: Dokka 2.3.1 brings Jackson 2.22.4 itself, the version the constraints raised it to. The
   FreeMarker and OpenTelemetry raises stay.
+- detekt 2.0.0-alpha.8 runs on Kotlin 2.5.0's Analysis API, which brings Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94, high)
+  and `org.lz4:lz4-java` 1.7.1 (GHSA-cmp6-m4wj-q63q, GHSA-mcr4-qmvw-px4g and GHSA-vqf4-7m7x-wgfc, high, and five
+  more) to every module's `detekt` configuration. The root build script raises Guava there to the catalog's 33.8.0-jre
+  and, since org.lz4 has no fixed release, substitutes `at.yawk.lz4:lz4-java` 1.15.0, where the project moved, through
+  a new `toolSubstitutions` map. Neither reaches a published module.
 
 ### Documentation
 

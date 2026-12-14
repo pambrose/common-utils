@@ -92,10 +92,20 @@ val detektConfigDir = "config/detekt"
 // Build-only tool classpaths that bring dependencies with advisories, and the catalog versions raiseToolDependencies()
 // constrains them to (read here because a subproject has no `libs` accessor). Each key is the declarable configuration
 // that the tool's resolver extends. Kotlin 2.5.0's Swift export worker, which no module runs, brings OpenTelemetry
-// 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx, fixed in 1.67.0); only the KMP modules have it. Drop an entry once
-// the tool's own release brings a fixed version.
+// 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx, fixed in 1.67.0); only the KMP modules have it. Kotlin 2.5.0's
+// Analysis API, which detekt 2.0.0-alpha.8 runs on, brings Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94, fixed in 33.7.2) to
+// every module's detekt configuration. Drop an entry once the tool's own release brings a fixed version.
 val toolConstraints = mapOf(
+    "detekt" to listOf(libs.guava),
     "swiftExportClasspath" to listOf(libs.opentelemetry.api),
+)
+
+// Like toolConstraints, for a module that has no fixed release under its own coordinates: each maps it to the catalog
+// library that replaces it. The same Analysis API brings org.lz4:lz4-java 1.7.1 (GHSA-cmp6-m4wj-q63q and seven more
+// advisories). The project moved to at.yawk.lz4, which fixes them all in 1.11.4 and declares the org.lz4 capability;
+// org.lz4's last release, 1.8.1, only relocates there.
+val toolSubstitutions = mapOf(
+    "detekt" to mapOf("org.lz4:lz4-java" to libs.lz4.java),
 )
 
 val stdlibOptIns = listOf(
@@ -597,12 +607,21 @@ fun Project.configureDokka() {
     }
 }
 
-// Constrains each toolConstraints configuration this project has, whenever its plugin creates it.
+// Applies toolConstraints and toolSubstitutions to each of their configurations this project has, whenever its plugin
+// creates it.
 fun Project.raiseToolDependencies() {
     val constraintHandler = dependencies.constraints
-    configurations.matching { it.name in toolConstraints }.configureEach {
+    configurations.matching { it.name in toolConstraints || it.name in toolSubstitutions }.configureEach {
         val configurationName = name
-        toolConstraints.getValue(configurationName).forEach { constraintHandler.add(configurationName, it) }
+        toolConstraints[configurationName].orEmpty().forEach { constraintHandler.add(configurationName, it) }
+        toolSubstitutions[configurationName].orEmpty().forEach { (original, replacement) ->
+            val target = replacement.get()
+            resolutionStrategy.dependencySubstitution {
+                substitute(module(original))
+                    .using(module("${target.module}:${target.versionConstraint.requiredVersion}"))
+                    .because("$original has no fixed release; ${target.module} replaces it")
+            }
+        }
     }
 }
 
