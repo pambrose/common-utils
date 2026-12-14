@@ -93,10 +93,11 @@ val detektConfigDir = "config/detekt"
 // constrains them to (read here because a subproject has no `libs` accessor). Each key is the declarable configuration
 // that the tool's resolver extends. Kotlin 2.5.0's Swift export worker, which no module runs, brings OpenTelemetry
 // 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx, fixed in 1.67.0); only the KMP modules have it. Kotlin 2.5.0's
-// Analysis API, which detekt 2.0.0-alpha.8 runs on, brings Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94, fixed in 33.7.2) to
-// every module's detekt configuration. Drop an entry once the tool's own release brings a fixed version.
+// Analysis API, which detekt 2.0.0-alpha.8 runs on, brings the same OpenTelemetry, and Guava 33.3.1-jre
+// (GHSA-xxph-c9ww-hj94, fixed in 33.7.2), to every module's detekt configuration. Drop an entry once the tool's own
+// release brings a fixed version.
 val toolConstraints = mapOf(
-    "detekt" to listOf(libs.guava),
+    "detekt" to listOf(libs.guava, libs.opentelemetry.api),
     "swiftExportClasspath" to listOf(libs.opentelemetry.api),
 )
 
