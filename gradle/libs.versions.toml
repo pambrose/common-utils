@@ -1,13 +1,13 @@
 [versions]
 # Toolchain
-gradle-wrapper = "9.9.3"
+gradle-wrapper = "9.9.4"
 jvmTarget = "17"
 
 # Plugins
-detekt = "2.0.0-alpha.7"
-dokka = "2.3.0"
+detekt = "2.0.0-alpha.8"
+dokka = "2.3.1"
 gradlePlugins = "1.1.10"
-kotlinter = "5.7.0"
+kotlinter = "5.7.1"
 kover = "0.9.11"
 mavenPublish = "0.37.0"
 pitestPlugin = "1.19.0"
@@ -43,7 +43,7 @@ jetty = "12.1.16"
 ktor = "3.6.2"
 # Tracks the tcnative that grpc pins, bumped by hand with grpc. Deliberately ahead of grpc 1.86.0's 2.0.81.Final
 # (see AGENTS.md); bring the two together again on a later grpc bump.
-tcnative = "2.0.86.Final"
+tcnative = "2.0.87.Final"
 
 # Data
 exposed = "1.6.1"
@@ -73,12 +73,12 @@ jackson = "2.22.4"
 # jackson-annotations has carried only the minor version since 2.20; keep it at jackson's minor.
 jacksonAnnotations = "2.22"
 # Like Jackson, unused here: email-utils declares it to raise the 20250517 that Resend brings (GHSA-ghc9-756g-vrcv).
-orgJson = "20260814"
+orgJson = "20261213"
 
 # Testing
 kotest = "6.2.7"
 # KSP versions independent of Kotlin since 2.3.0 (required by the kotest plugin)
-ksp = "2.3.14"
+ksp = "2.3.15"
 mockk = "1.14.13"
 # The PIT engine the pitest plugin runs (see configurePitest); the plugin's own default lags (1.22.1 in 1.19.0).
 pitest = "1.30.2"

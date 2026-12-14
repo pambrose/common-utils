@@ -265,7 +265,7 @@ artifacts too):
 ## Technology Stack
 
 - **Languages**: Kotlin 2.5.0, Java
-- **Build System**: Gradle 9.9.3 with Kotlin DSL
+- **Build System**: Gradle 9.9.4 with Kotlin DSL
 - **Testing**: Kotest, MockK
 - **Serialization**: Kotlinx.serialization
 - **Concurrency**: Kotlin Coroutines, Guava

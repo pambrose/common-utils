@@ -349,13 +349,13 @@ dependency of a build plugin or tool raises an alert like a published one. Where
 tool still brings one, the root build script raises it to a catalog version, and each raise names the advisory and
 when to drop it:
 - The `buildscript` block constrains the build classpath: FreeMarker (Kover 0.9.11's HTML reporter brings 2.3.32,
-  GHSA-27j2-h3m2-8237, critical) and Jackson's `jackson-core` and `jackson-databind` (Dokka 2.3.0's plugin brings
-  2.22.2). Jackson's module metadata aligns its other modules to those two.
+  GHSA-27j2-h3m2-8237, critical).
 - `toolConstraints`, applied to the root and every module by `raiseToolDependencies()`, constrains the declarable
-  configuration that a tool's worker-classpath resolver extends: Dokka's `dokkaHtmlGeneratorRuntime` and
-  `dokkaHtmlPublicationPlugin` (Jackson again) and the KMP modules' `swiftExportClasspath` (Kotlin 2.5.0's Swift
-  export worker, which no module runs, brings OpenTelemetry 1.41.0). A new entry needs a key that the tool's plugin
-  creates as a declarable configuration; `:<module>:resolvableConfigurations` shows what a resolver extends.
+  configuration that a tool's worker-classpath resolver extends: the KMP modules' `swiftExportClasspath` (Kotlin
+  2.5.0's Swift export worker, which no module runs, brings OpenTelemetry 1.41.0). A new entry needs a key that the
+  tool's plugin creates as a declarable configuration; `:<module>:resolvableConfigurations` shows what a resolver
+  extends. Dokka's `dokkaHtmlGeneratorRuntime` and `dokkaHtmlPublicationPlugin` were entries, with the build
+  classpath's Jackson, until Dokka 2.3.1 brought Jackson 2.22.4 itself.
 
 The submitted graph puts every configuration of the build in one manifest, which GitHub names `settings.gradle.kts`,
 so that is the file an alert or the review names whichever project resolved the package; `./gradlew
@@ -422,7 +422,7 @@ Deleting a run also drops its check results from old commits and pull requests.
 `netty-tcnative-boringssl-static`'s main jar holds no native code: its POM pulls the per-platform jars in as
 classifier dependencies on itself, which Gradle drops. `grpc-utils/build.gradle.kts` therefore lists the classifier
 jars explicitly, and `OpenSslTests` fails if OpenSSL does not load. When a tcnative bump changes the classifiers its
-POM lists, update that list to match. The catalog deliberately runs tcnative ahead of grpc's pin (2.0.86.Final
+POM lists, update that list to match. The catalog deliberately runs tcnative ahead of grpc's pin (2.0.87.Final
 against the 2.0.81.Final that grpc 1.86.0 still names), so don't move it back to match; a later grpc bump is the
 time to bring the two together again.
 
@@ -434,7 +434,7 @@ imported in a published POM does not reach a Maven 3 consumer's transitive depen
 the nearer. Maven does not align Jackson's modules the way Gradle does from Jackson's module metadata, so email-utils
 lists every Jackson module Resend uses; check that list when Resend changes. Once Resend and Metrics bring a Jackson
 that no advisory affects, the declarations can go. email-utils raises Resend's JSON-java (`org.json:json` 20250517,
-GHSA-ghc9-756g-vrcv) to the catalog's `orgJson` the same way. Build-only tools' Jackson, such as Dokka's, is raised
+GHSA-ghc9-756g-vrcv) to the catalog's `orgJson` the same way. A build-only tool's vulnerable dependencies are raised
 separately; see the Dependencies workflow notes.
 
 ### Experimental Kotlin Features

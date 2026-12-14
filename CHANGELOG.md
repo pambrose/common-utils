@@ -24,6 +24,28 @@ All notable changes to Common Utils are documented in this file.
   the targets in the root build script's `publishedKmpTargets`. The Test workflow's local publish and `make smoke-test`
   publish the same set, and the smoke test compiles for jvm and js. `make release-check` also checks that no `-js`
   artifact of the version is on Maven Central yet.
+- The root build script no longer raises Dokka's Jackson, on the build classpath or on Dokka's generator and HTML
+  publication classpaths: Dokka 2.3.1 brings Jackson 2.22.4 itself, the version the constraints raised it to. The
+  FreeMarker and OpenTelemetry raises stay.
+
+### Documentation
+
+- README states Gradle 9.9.4, and llms.txt JSON-java 20261213. AGENTS.md drops Dokka from the build-only raises and
+  gives netty-tcnative as 2.0.87.Final.
+
+### Dependency changes
+
+- JSON-java (`org.json:json`) 20260814 → 20261213, which email-utils declares at runtime to raise the 20250517 that
+  Resend brings: bug fixes only, in `JSONPointer` (each token decoded once, `+` kept in URI fragments), strict-mode
+  `JSONTokener`, and XML and JSONML escaping and decoding
+  ([20261213](https://github.com/stleary/JSON-java/releases/tag/20261213)).
+- `netty-tcnative-boringssl-static` 2.0.86.Final → 2.0.87.Final, which grpc-utils uses at runtime, with the same
+  per-platform classifiers: BoringSSL can use ML-DSA certificates, ALPN and NPN protocol names are capped at 255 bytes
+  and empty ones skipped, and parsing a certificate chain skips PEM blocks that hold no certificate. It stays ahead of
+  the 2.0.81.Final that grpc 1.86.0 names.
+- Build only: Gradle wrapper 9.9.3 → 9.9.4, detekt 2.0.0-alpha.7 → 2.0.0-alpha.8 (Kotlin 2.5.0's Analysis API, and
+  a new `RedundantExplicitOperatorCall` rule, which finds nothing here), Dokka 2.3.0 → 2.3.1, kotlinter 5.7.0 → 5.7.1
+  and KSP 2.3.14 → 2.3.15.
 
 ## [6.0.0] - 2026-12-06
 
