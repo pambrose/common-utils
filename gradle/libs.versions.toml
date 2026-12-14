@@ -1,13 +1,13 @@
 [versions]
 # Toolchain
-gradle-wrapper = "9.9.3"
+gradle-wrapper = "9.9.4"
 jvmTarget = "17"
 
 # Plugins
-detekt = "2.0.0-alpha.7"
-dokka = "2.3.0"
+detekt = "2.0.0-alpha.8"
+dokka = "2.3.1"
 gradlePlugins = "1.1.10"
-kotlinter = "5.7.0"
+kotlinter = "5.7.1"
 kover = "0.9.11"
 mavenPublish = "0.37.0"
 pitestPlugin = "1.19.0"
@@ -15,9 +15,17 @@ versions = "0.67.0"
 # The root build script constrains the build classpath to it: Kover 0.9.11's HTML reporter brings 2.3.32
 # (GHSA-27j2-h3m2-8237). Drop it once Kover's own is 2.3.35 or later.
 freemarker = "2.3.35"
-# The root build script's toolConstraints raise the Swift export worker's to it: Kotlin 2.5.0's swift-export-embeddable
-# brings 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx). Drop it once Kotlin's own is 1.67.0 or later.
+# The root build script's toolConstraints raise the Swift export worker's and detekt's to it: Kotlin 2.5.0's
+# swift-export-embeddable and Analysis API bring 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx). Drop it once
+# Kotlin's own is 1.67.0 or later.
 opentelemetry = "1.68.0"
+# The root build script's toolSubstitutions put it in place of the org.lz4:lz4-java 1.7.1 that Kotlin 2.5.0's Analysis
+# API, which detekt 2.0.0-alpha.8 runs on, brings to each module's detekt configuration (GHSA-cmp6-m4wj-q63q and seven
+# more). org.lz4 has no fixed release: its last, 1.8.1, only relocates to at.yawk.lz4, whose 1.11.4 fixes them all. The
+# same API brings Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94), raised to the catalog's guava, and OpenTelemetry 1.41.0 (see
+# opentelemetry above). Drop the lz4 and Guava raises once the Analysis API brings at.yawk.lz4 1.11.4 and Guava 33.7.2
+# or later.
+lz4 = "1.15.0"
 
 # Kotlin & kotlinx
 # Governs the kotlin-scripting-* artifacts, kotlin-reflect and the Kotlin plugin ids. It is not necessarily what
@@ -43,7 +51,7 @@ jetty = "12.1.16"
 ktor = "3.6.2"
 # Tracks the tcnative that grpc pins, bumped by hand with grpc. Deliberately ahead of grpc 1.86.0's 2.0.81.Final
 # (see AGENTS.md); bring the two together again on a later grpc bump.
-tcnative = "2.0.86.Final"
+tcnative = "2.0.87.Final"
 
 # Data
 exposed = "1.6.1"
@@ -61,6 +69,7 @@ zipkin = "3.6.1"
 zipkinReporter = "3.5.3"
 
 # Services
+# guava-utils exports it as `api`. The root build script's toolConstraints also raise detekt's to it (see lz4 below).
 guava = "33.8.0-jre"
 
 # Other
@@ -73,12 +82,12 @@ jackson = "2.22.4"
 # jackson-annotations has carried only the minor version since 2.20; keep it at jackson's minor.
 jacksonAnnotations = "2.22"
 # Like Jackson, unused here: email-utils declares it to raise the 20250517 that Resend brings (GHSA-ghc9-756g-vrcv).
-orgJson = "20260814"
+orgJson = "20261213"
 
 # Testing
 kotest = "6.2.7"
 # KSP versions independent of Kotlin since 2.3.0 (required by the kotest plugin)
-ksp = "2.3.14"
+ksp = "2.3.15"
 mockk = "1.14.13"
 # The PIT engine the pitest plugin runs (see configurePitest); the plugin's own default lags (1.22.1 in 1.19.0).
 pitest = "1.30.2"
@@ -183,6 +192,7 @@ ktor-server-forwarded-header = { module = "io.ktor:ktor-server-forwarded-header"
 # Build classpath only (see the root build script's buildscript block and toolConstraints)
 freemarker = { module = "org.freemarker:freemarker", version.ref = "freemarker" }
 opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api", version.ref = "opentelemetry" }
+lz4-java = { module = "at.yawk.lz4:lz4-java", version.ref = "lz4" }
 
 [bundles]
 # Frameworks
