@@ -7,7 +7,7 @@ jvmTarget = "17"
 detekt = "2.0.0-alpha.7"
 dokka = "2.3.0"
 gradlePlugins = "1.1.10"
-kotlinter = "5.7.0"
+kotlinter = "5.7.1"
 kover = "0.9.11"
 mavenPublish = "0.37.0"
 pitestPlugin = "1.19.0"
@@ -78,7 +78,7 @@ orgJson = "20260814"
 # Testing
 kotest = "6.2.7"
 # KSP versions independent of Kotlin since 2.3.0 (required by the kotest plugin)
-ksp = "2.3.14"
+ksp = "2.3.15"
 mockk = "1.14.13"
 # The PIT engine the pitest plugin runs (see configurePitest); the plugin's own default lags (1.22.1 in 1.19.0).
 pitest = "1.30.2"
