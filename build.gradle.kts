@@ -4,7 +4,6 @@
 )
 
 import com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask
-import com.pambrose.TestingExtension
 import com.vanniktech.maven.publish.JavaPlatform
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.KotlinJvm
@@ -64,8 +63,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     // Applied to the root project only; see configureVersions().
     alias(libs.plugins.ben.manes.versions)
-    alias(libs.plugins.pambrose.kotlinter) apply false
-    alias(libs.plugins.pambrose.testing) apply false
     alias(libs.plugins.kotlinter) apply false
     alias(libs.plugins.kotest) apply false
     alias(libs.plugins.detekt) apply false
@@ -93,11 +90,12 @@ val detektConfigDir = "config/detekt"
 // constrains them to (read here because a subproject has no `libs` accessor). Each key is the declarable configuration
 // that the tool's resolver extends. Kotlin 2.5.0's Swift export worker, which no module runs, brings OpenTelemetry
 // 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx, fixed in 1.67.0); only the KMP modules have it. Kotlin 2.5.0's
-// Analysis API, which detekt 2.0.0-alpha.8 runs on, brings the same OpenTelemetry, and Guava 33.3.1-jre
-// (GHSA-xxph-c9ww-hj94, fixed in 33.7.2), to every module's detekt configuration. Drop an entry once the tool's own
-// release brings a fixed version.
+// Analysis API, which detekt 2.0.0-alpha.8 and ktlint 2.0.0 (kotlinter 6.0.0) run on, brings the same OpenTelemetry,
+// and Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94, fixed in 33.7.2), to every module's detekt and ktlint configurations. Drop
+// an entry once the tool's own release brings a fixed version.
 val toolConstraints = mapOf(
     "detekt" to listOf(libs.guava, libs.opentelemetry.api),
+    "ktlint" to listOf(libs.guava, libs.opentelemetry.api),
     "swiftExportClasspath" to listOf(libs.opentelemetry.api),
 )
 
@@ -107,6 +105,7 @@ val toolConstraints = mapOf(
 // org.lz4's last release, 1.8.1, only relocates there.
 val toolSubstitutions = mapOf(
     "detekt" to mapOf("org.lz4:lz4-java" to libs.lz4.java),
+    "ktlint" to mapOf("org.lz4:lz4-java" to libs.lz4.java),
 )
 
 val stdlibOptIns = listOf(
@@ -269,22 +268,13 @@ val kmpModuleNames = setOf(
 val publishedKmpTargets = setOf("jvm", "js")
 val publishedTargetsOnly = providers.gradleProperty("publishedTargetsOnly").isPresent
 
-// The pambrose convention plugins assume the kotlin/jvm plugin, so KMP modules apply
-// the raw kotlinter plugin instead and get the equivalent configuration inline below.
-val jvmPluginIds = listOf(
-    libs.plugins.kotlin.jvm,
-    libs.plugins.pambrose.kotlinter,
-    libs.plugins.pambrose.testing,
-).map { it.get().pluginId }
+// Applied to the JVM modules only; the KMP modules apply the multiplatform plugin in their own plugins block.
+val kotlinJvmPluginId = libs.plugins.kotlin.jvm.get().pluginId
 
-val kmpPluginIds = listOf(
-    libs.plugins.kotlinter,
-).map { it.get().pluginId }
-
-// The versions of the test dependencies that com.pambrose.testing adds to the JVM modules. The plugin's own defaults
-// lag the catalog whenever the catalog moves first; the KMP modules declare the same libraries at these versions.
-val catalogKotestVersion = libs.versions.kotest.get()
-val catalogLogbackVersion = libs.versions.logback.get()
+// The test dependencies addJvmTestDependencies() gives every JVM module. The KMP modules declare the same libraries in
+// their own build scripts.
+val kotestRunner = libs.kotest.runner.junit5
+val logbackClassic = libs.logback.classic
 
 // JVM modules that get on-demand mutation testing (`make mutation`). Start with the modules whose tests
 // mostly run code without checking its result; add others once their reports are worth reading.
@@ -297,6 +287,7 @@ val kotestPitest = libs.kotest.extensions.pitest
 val pitestEngineVersion = libs.versions.pitest.get()
 
 val sharedPluginIds = listOf(
+    libs.plugins.kotlinter,
     libs.plugins.detekt,
     libs.plugins.dokka,
     libs.plugins.kover,
@@ -311,7 +302,9 @@ subprojects {
 
     val isKmp = name in kmpModuleNames
 
-    ((if (isKmp) kmpPluginIds else jvmPluginIds) + sharedPluginIds).forEach(pluginManager::apply)
+    if (!isKmp)
+        pluginManager.apply(kotlinJvmPluginId)
+    sharedPluginIds.forEach(pluginManager::apply)
 
     if (isKmp) {
         // The multiplatform plugin itself is applied by each KMP module's own plugins
@@ -327,17 +320,18 @@ subprojects {
                 customGradleTask.set(false)
             }
         }
-        configureKotlinterForKmp()
     } else {
         configureKotlinJvm()
-        configureTestingVersions()
+        addJvmTestDependencies()
         configurePublishing(isKmp = false)
     }
 
     if (name in mutationModuleNames)
         configurePitest()
 
+    configureTestTasks()
     configureTestJdk()
+    configureKotlinter()
     configureDetekt()
     configureDokka()
     raiseToolDependencies()
@@ -399,12 +393,13 @@ fun Project.configureKotlinJvm() {
     }
 }
 
-// com.pambrose.testing reads these in afterEvaluate, so setting them right after the plugin is applied takes effect.
-fun Project.configureTestingVersions() {
-    extensions.configure<TestingExtension> {
-        kotestVersion.set(catalogKotestVersion)
-        logbackVersion.set(catalogLogbackVersion)
-    }
+// A JVM module's test dependencies, at the catalog's versions: Kotest's JUnit Platform runner, kotlin-test (left
+// unversioned, so it follows the Kotlin plugin), and logback-classic at runtime, so code that logs through SLF4J
+// (directly or through kotlin-logging) has a binding in the tests.
+fun Project.addJvmTestDependencies() {
+    dependencies.add("testImplementation", kotestRunner)
+    dependencies.add("testImplementation", "org.jetbrains.kotlin:kotlin-test")
+    dependencies.add("testRuntimeOnly", logbackClassic)
 }
 
 fun Project.configureKotlinMultiplatform() {
@@ -484,6 +479,19 @@ fun KotlinMultiplatformExtension.declareKmpTargets() {
     targets.filterKeys { !publishedTargetsOnly || it in publishedKmpTargets }.values.forEach { it() }
 }
 
+// Every module's JVM tests (the JVM modules' `test`, the KMP modules' `jvmTest`) run on JUnit Platform, which Kotest
+// needs, and log each test's outcome, what it wrote to standard error, and a failure's full stack trace.
+fun Project.configureTestTasks() {
+    tasks.withType<Test>().configureEach {
+        useJUnitPlatform()
+        testLogging {
+            events = setOf(TestLogEvent.PASSED, TestLogEvent.SKIPPED, TestLogEvent.FAILED, TestLogEvent.STANDARD_ERROR)
+            exceptionFormat = TestExceptionFormat.FULL
+            showStandardStreams = false
+        }
+    }
+}
+
 // `-PtestJdk=<version>` runs the JVM tests (the JVM modules' `test`, the KMP modules' `jvmTest`) on that JDK rather
 // than on the 17 toolchain, which still compiles everything, so the tests exercise 17 bytecode on a newer runtime. The
 // Weekly workflow runs them on 21 and 25. Without the property nothing changes. java-base registers the toolchain
@@ -507,15 +515,8 @@ fun Project.configureKmpTests() {
     // job. This covers the KMP modules only: the JVM modules' test tasks keep Gradle's default of one fork.
     val testForks = if (providers.environmentVariable("RUNNER_ENVIRONMENT").orNull == "github-hosted") 1 else 8
 
-    // The com.pambrose.testing convention plugin does this for the JVM modules.
     tasks.withType<Test>().configureEach {
-        useJUnitPlatform()
         maxParallelForks = testForks
-        testLogging {
-            events = setOf(TestLogEvent.PASSED, TestLogEvent.SKIPPED, TestLogEvent.FAILED, TestLogEvent.STANDARD_ERROR)
-            exceptionFormat = TestExceptionFormat.FULL
-            showStandardStreams = false
-        }
     }
 
     // Kotest discovers commonTest specs on the non-JVM targets too, but a target whose
@@ -528,13 +529,14 @@ fun Project.configureKmpTests() {
     }
 }
 
-// Inline equivalent of the com.pambrose.kotlinter convention plugin.
-fun Project.configureKotlinterForKmp() {
+// Kotlinter (org.jmailen.kotlinter, applied to every module through sharedPluginIds): a checkstyle report for tools
+// and a plain one for people.
+fun Project.configureKotlinter() {
     extensions.configure<KotlinterExtension> {
         reporters = arrayOf("checkstyle", "plain")
     }
-    // The kotest plugin generates spec-launcher sources via KSP that do not follow
-    // the ktlint style; only hand-written sources should be linted.
+    // Only hand-written sources are linted. In the KMP modules the kotest plugin generates spec-launcher sources via KSP
+    // that do not follow the ktlint style.
     val buildDirFile = layout.buildDirectory.get().asFile
     tasks.withType<ConfigurableKtLintTask>().configureEach {
         exclude { it.file.startsWith(buildDirFile) }
