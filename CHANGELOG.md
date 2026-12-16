@@ -33,6 +33,14 @@ All notable changes to Common Utils are documented in this file.
   build script raises Guava and OpenTelemetry there to the catalog's 33.8.0-jre and 1.68.0 and, since org.lz4 has no
   fixed release, substitutes `at.yawk.lz4:lz4-java` 1.15.0, where the project moved, through a new `toolSubstitutions`
   map. None of them reaches a published module.
+- The build no longer uses `pambrose-gradle-plugins`: what its `com.pambrose.testing` and `com.pambrose.kotlinter`
+  convention plugins did for the JVM modules is now in the root build script, shared with the KMP modules where it
+  matches. `configureTestTasks()` runs every module's tests on JUnit Platform with the same test log,
+  `addJvmTestDependencies()` gives the JVM modules Kotest's runner, `kotlin-test` and logback-classic from the catalog,
+  and every module applies `org.jmailen.kotlinter`, configured by `configureKotlinter()`. The JVM modules' test
+  classpaths are unchanged; their lint now also leaves generated sources under `build/` out, as the KMP modules' did.
+  The catalog drops `gradlePlugins` and both plugin aliases, and `settings.gradle.kts` drops the filter that let only
+  Maven Central serve `com.pambrose` plugins. The Kotlin compiler is now the catalog's `kotlin` alone.
 
 ### Documentation
 
@@ -49,9 +57,18 @@ All notable changes to Common Utils are documented in this file.
   per-platform classifiers: BoringSSL can use ML-DSA certificates, ALPN and NPN protocol names are capped at 255 bytes
   and empty ones skipped, and parsing a certificate chain skips PEM blocks that hold no certificate. It stays ahead of
   the 2.0.81.Final that grpc 1.86.0 names.
+- `exposed` 1.6.1 → 1.6.2, which exposed-utils exports as `api`: bug fixes, several of them in how SQL is rendered.
+  MySQL and MariaDB string literals escape backslashes (EXPOSED-1120), a query comment rejects block-comment
+  delimiters (EXPOSED-1121), JDBC metadata queries bind or quote table and schema names (EXPOSED-1136), and displayed
+  SQL renders binary values as hex literals (EXPOSED-1124)
+  ([1.6.2](https://github.com/JetBrains/Exposed/blob/main/CHANGELOG.md#162)). Its dependencies are unchanged.
+- `resend-java` 4.33.0 → 4.34.0, which email-utils exports as `api`: automations accept the `draining`,
+  `quota_exceeded` and `skipped` statuses, `CreateEmailOptions` takes a `topic_id`, and a domain's Domain Connect
+  link can be fetched ([v4.34.0](https://github.com/resend/resend-java/releases/tag/v4.34.0)). Its dependencies are
+  unchanged, so it still brings Jackson 2.21.6 and JSON-java 20250517, which email-utils raises.
 - Build only: Gradle wrapper 9.9.3 → 9.9.4, detekt 2.0.0-alpha.7 → 2.0.0-alpha.8 (Kotlin 2.5.0's Analysis API, and
-  a new `RedundantExplicitOperatorCall` rule, which finds nothing here), Dokka 2.3.0 → 2.3.1, kotlinter 5.7.0 → 5.7.1
-  and KSP 2.3.14 → 2.3.15.
+  a new `RedundantExplicitOperatorCall` rule, which finds nothing here), Dokka 2.3.0 → 2.3.1, kotlinter 5.7.0 → 6.0.0
+  (its first release on ktlint 2.0, here 2.0.0, which asks for no change to the code) and KSP 2.3.14 → 2.3.15.
 
 ## [6.0.0] - 2026-12-06
 

@@ -6,8 +6,7 @@ jvmTarget = "17"
 # Plugins
 detekt = "2.0.0-alpha.8"
 dokka = "2.3.1"
-gradlePlugins = "1.1.10"
-kotlinter = "5.7.1"
+kotlinter = "6.0.0"
 kover = "0.9.11"
 mavenPublish = "0.37.0"
 pitestPlugin = "1.19.0"
@@ -28,11 +27,10 @@ opentelemetry = "1.68.0"
 lz4 = "1.15.0"
 
 # Kotlin & kotlinx
-# Governs the kotlin-scripting-* artifacts, kotlin-reflect and the Kotlin plugin ids. It is not necessarily what
-# compiles the project: pambrose-gradle-plugins pulls a kotlin-gradle-plugin of its own, and the buildscript classpath
-# takes the higher of the two (check `gradlew buildEnvironment`; 2.5.0 here outranks the 2.4.21 that 1.1.10 brings).
-# Keep this in step with that compiler: core-utils exports kotlin-reflect as `api`, so a lag publishes a POM pairing
-# the compiler's stdlib with an older reflect.
+# Governs the kotlin-scripting-* artifacts, kotlin-reflect and, through the Kotlin plugin ids, the compiler: no other
+# build plugin brings a kotlin-gradle-plugin (check `gradlew buildEnvironment` when adding one, since the buildscript
+# classpath takes the higher version). core-utils exports kotlin-reflect as `api`, so a compiler ahead of this would
+# publish a POM pairing its stdlib with an older reflect.
 kotlin = "2.5.0"
 coroutines = "1.11.0"
 datetime = "0.8.0-0.6.x-compat"
@@ -54,7 +52,7 @@ ktor = "3.6.2"
 tcnative = "2.0.87.Final"
 
 # Data
-exposed = "1.6.1"
+exposed = "1.6.2"
 h2 = "2.5.252"
 redis = "8.1.0"
 
@@ -73,7 +71,7 @@ zipkinReporter = "3.5.3"
 guava = "33.8.0-jre"
 
 # Other
-resend = "4.33.0"
+resend = "4.34.0"
 # No module uses Jackson itself. Resend brings 2.21.6 (email-utils) and Dropwizard Metrics 2.12.7 (service-utils), both
 # with jackson-core and jackson-databind advisories, so those two modules declare both artifacts at this version.
 # It stays on the 2.22 line, nearest what Resend and Metrics are built against: Dependabot ignores Jackson's minor and
@@ -220,11 +218,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 
 ben-manes-versions = { id = "io.github.ben-manes.versions", version.ref = "versions" }
 
-# Pambrose convention plugins
-pambrose-kotlinter = { id = "com.pambrose.kotlinter", version.ref = "gradlePlugins" }
-pambrose-testing = { id = "com.pambrose.testing", version.ref = "gradlePlugins" }
-
-# Raw kotlinter for KMP modules (the convention plugin assumes kotlin/jvm)
+# Kotlinter (ktlint), applied to every module by the root build script
 kotlinter = { id = "org.jmailen.kotlinter", version.ref = "kotlinter" }
 
 # Kotest Gradle plugin: runs commonTest specs on non-JVM targets of the KMP modules

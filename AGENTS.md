@@ -68,8 +68,8 @@ Run `make help` for a self-documenting list of every target.
 - After an intended public API change, run `make abi-update` (`./gradlew updateKotlinAbi`) and commit the
   changed dumps with the change. Do it on macOS: a host that cannot compile some native target copies that
   target's declarations from the committed dump instead of regenerating them.
-- The DSL is the 2.4 one (`abiValidation()` is a function; 2.2's `enabled` property is gone). Because the
-  compiler version comes from the convention plugins (see below), a convention-plugin bump can change it.
+- The DSL is the 2.4 one (`abiValidation()` is a function; 2.2's `enabled` property is gone). It comes with the
+  Kotlin Gradle plugin, so a bump of the catalog's `kotlin` (see below) can change it.
 
 ### Publishing
 
@@ -178,9 +178,11 @@ release that couldn't fast-forward `master`.
 The root `build.gradle.kts` applies a shared set of plugins to every subproject and defines several inline configuration functions, including:
 
 - `configureKotlinJvm()` - JVM 17 target, experimental opt-ins (kotlin/jvm modules)
-- `configureTestingVersions()` - sets the Kotest and logback versions that `com.pambrose.testing` adds to the JVM
-  modules to the catalog's (kotlin/jvm modules)
-- `configureKotlinMultiplatform()` - full KMP target list, opt-ins, and, through `configureKmpTests()`, JUnit Platform for `jvmTest` (modules listed in `kmpModuleNames`).
+- `addJvmTestDependencies()` - `kotest-runner-junit5` and `kotlin-test` as `testImplementation` and `logback-classic`
+  as `testRuntimeOnly`, at the catalog's versions (kotlin/jvm modules)
+- `configureTestTasks()` - JUnit Platform and the test log (each test's outcome, standard error, full stack traces)
+  for every `Test` task (all modules)
+- `configureKotlinMultiplatform()` - full KMP target list, opt-ins, and, through `configureKmpTests()`, the `jvmTest` forks (modules listed in `kmpModuleNames`).
   Its `declareKmpTargets()` declares only the targets in `publishedKmpTargets` (jvm and js) when the build runs with
   `-PpublishedTargetsOnly`, which every Gradle run that publishes passes: the Makefile's publish targets and
   `make smoke-test` (through `PUBLISHED_TARGETS_ONLY`) and the Test workflow's local publish. Leaving a target
@@ -211,18 +213,17 @@ The root `build.gradle.kts` applies a shared set of plugins to every subproject 
 
 The `kmpModuleNames` set in the root build script decides which modules build with `kotlin("multiplatform")`; everything else gets `kotlin("jvm")`.
 
-Common behavior for testing and linting on the **JVM modules** is provided by [`pambrose-gradle-plugins`](https://github.com/pambrose/pambrose-gradle-plugins) convention plugins:
+Testing and linting are configured in the root build script itself; the build applies no convention plugins (it
+used `com.pambrose.testing` and `com.pambrose.kotlinter` from
+[`pambrose-gradle-plugins`](https://github.com/pambrose/pambrose-gradle-plugins) until they were inlined).
 
-- `com.pambrose.testing` - JUnit Platform, `kotest-runner-junit5` and `kotlin-test` as default `testImplementation`, logback-classic on test runtime
-- `com.pambrose.kotlinter` - Kotlinter lint/format tasks
-
-The KMP modules apply the raw `org.jmailen.kotlinter` plugin instead (same reporters, configured inline in the root
-script) and declare their kotest/logback test dependencies explicitly in their own `build.gradle.kts`, at the
-catalog's versions. `com.pambrose.testing` has Kotest and logback versions of its own (6.2.7 and 1.6.8 in 1.1.10,
-the catalog's versions for now), which lag the catalog whenever the catalog moves first, so
-`configureTestingVersions()` sets the `kotestVersion` and `logbackVersion` of its `pambroseTesting` extension to the
-catalog's. Every module, the `mutationModuleNames` ones included, and the Kotest Gradle plugin therefore test on the
-catalog's Kotest; bump it in the catalog alone.
+- Every module's `Test` tasks run on JUnit Platform with the same test log (`configureTestTasks()`). The JVM modules
+  get their test dependencies from `addJvmTestDependencies()`; the KMP modules declare the same ones (and Kotest's
+  framework engine and assertions) in their own `build.gradle.kts`. All of them come from the catalog, so every
+  module, the `mutationModuleNames` ones included, and the Kotest Gradle plugin test on the catalog's Kotest; bump it
+  in the catalog alone.
+- Every module, JVM and KMP, applies `org.jmailen.kotlinter` (it is in `sharedPluginIds`), and `configureKotlinter()`
+  sets its checkstyle and plain reporters and keeps generated sources under `build/` out of the lint.
 
 Dependency-update reporting uses the `io.github.ben-manes.versions` plugin (the id it publishes under as of 0.57.0;
 earlier releases used `com.github.ben-manes.versions`), configured by the inline `configureVersions()`: its
@@ -268,13 +269,12 @@ for a generic Java class such as `ArrayList`. Variables now live in a single non
 so `:script-utils-kotlin:test` passes on 2.4.20 and later (most recently 2.5.0). Re-run that suite on every Kotlin
 bump all the same.
 
-It does **not** by itself govern the compiler: `pambrose-gradle-plugins` pulls a `kotlin-gradle-plugin` of its own,
-and the buildscript classpath takes the higher of the two, so the project can be compiled by a newer Kotlin than the
-catalog names. Since 2.5.0 the catalog is the higher one (`pambrose-gradle-plugins` 1.1.10 brings 2.4.21). Run
-`./gradlew buildEnvironment` to see the version actually in use rather than assuming the catalog value — and be aware
-that a convention-plugin bump can therefore change the compiler, and the resolved JS toolchain npm versions, without
-touching the catalog. Keep the catalog's `kotlin` in step with that compiler: core-utils exports `kotlin-reflect` as
-`api`, so a lag would publish a POM pairing the compiler's stdlib with an older reflect.
+It also governs the compiler: the Kotlin plugin ids are the only thing that puts `kotlin-gradle-plugin` on the
+buildscript classpath (`./gradlew buildEnvironment` shows it). A build plugin that brought a newer one would win,
+since the classpath takes the higher version, and would change the compiler, and the resolved JS toolchain npm
+versions, without touching the catalog. Check `buildEnvironment` when adding a build plugin: core-utils exports
+`kotlin-reflect` as `api`, so a compiler ahead of the catalog would publish a POM pairing its stdlib with an older
+reflect.
 
 Dependabot (`.github/dependabot.yml`) opens weekly version-update PRs for the Gradle ecosystem (catalog
 libraries and plugins, plus the Gradle wrapper) and for GitHub Actions. Kotlin updates get their own group, since
@@ -307,14 +307,10 @@ of that action. `actionlint.yml` runs `make actionlint` on the same triggers, fo
 (expression types, action inputs, shellcheck over `run:` scripts); the runner image supplies Go and shellcheck. Run
 `make zizmor` and `make actionlint` before pushing a workflow change.
 
-`settings.gradle.kts`' `pluginManagement` searches the Gradle Plugin Portal, then Maven Central, except for
-`com.pambrose` and its subgroups (the `com.pambrose.kotlinter` and `com.pambrose.testing` plugin markers and
-`com.pambrose:pambrose-gradle-plugins`): an `exclusiveContent` block lets only Central serve those. They are
-published there alone, the Portal merely redirecting to Central for them, so nothing registered on the Portal under
-those coordinates can take their place. `smoke-test/` doesn't apply them and has no such filter. The build has no
+`settings.gradle.kts`' `pluginManagement` searches the Gradle Plugin Portal, then Maven Central. The build has no
 Gradle dependency verification (`gradle/verification-metadata.xml`): Dependabot cannot update that file, so every
 version-update PR would fail until it was regenerated by hand. The wrapper's `distributionSha256Sum`, the SHA-pinned
-actions, the yarn lockfiles' integrity hashes and the exclusive repository filter cover narrower risks instead.
+actions and the yarn lockfiles' integrity hashes cover narrower risks instead.
 
 Every job in `test.yml` that runs Gradle, and `weekly.yml`'s `newer-jdk`, uploads `**/build/reports/` and
 `**/build/test-results/` as a `reports-<job>` artifact when it fails, kept 14 days, so a failure can be read in the
