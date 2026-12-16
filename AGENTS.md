@@ -348,9 +348,9 @@ when to drop it:
   GHSA-27j2-h3m2-8237, critical).
 - `toolConstraints`, applied to the root and every module by `raiseToolDependencies()`, constrains the declarable
   configuration that a tool's worker-classpath resolver extends: the KMP modules' `swiftExportClasspath` (Kotlin
-  2.5.0's Swift export worker, which no module runs, brings OpenTelemetry 1.41.0) and every module's `detekt`
-  (detekt 2.0.0-alpha.8 runs on Kotlin 2.5.0's Analysis API, which brings Guava 33.3.1-jre and OpenTelemetry 1.41.0
-  too). A new entry needs a key that the tool's plugin creates as a declarable configuration;
+  2.5.0's Swift export worker, which no module runs, brings OpenTelemetry 1.41.0) and every module's `detekt` and
+  `ktlint` (detekt 2.0.0-alpha.8 and kotlinter 6.0.0's ktlint 2.0.0 run on Kotlin 2.5.0's Analysis API, which brings
+  Guava 33.3.1-jre and OpenTelemetry 1.41.0 too). A new entry needs a key that the tool's plugin creates as a declarable configuration;
   `:<module>:resolvableConfigurations` shows what a resolver extends. Dokka's `dokkaHtmlGeneratorRuntime` and `dokkaHtmlPublicationPlugin` were entries, with the build
   classpath's Jackson, until Dokka 2.3.1 brought Jackson 2.22.4 itself.
 - `toolSubstitutions`, applied the same way, replaces a module that has no fixed release under its own coordinates

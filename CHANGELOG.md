@@ -27,10 +27,10 @@ All notable changes to Common Utils are documented in this file.
 - The root build script no longer raises Dokka's Jackson, on the build classpath or on Dokka's generator and HTML
   publication classpaths: Dokka 2.3.1 brings Jackson 2.22.4 itself, the version the constraints raised it to. The
   FreeMarker and OpenTelemetry raises stay.
-- detekt 2.0.0-alpha.8 runs on Kotlin 2.5.0's Analysis API, which brings Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94, high),
-  `org.lz4:lz4-java` 1.7.1 (GHSA-cmp6-m4wj-q63q, GHSA-mcr4-qmvw-px4g and GHSA-vqf4-7m7x-wgfc, high, and five more) and
-  OpenTelemetry 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx) to every module's `detekt` configuration. The root
-  build script raises Guava and OpenTelemetry there to the catalog's 33.8.0-jre and 1.68.0 and, since org.lz4 has no
+- detekt 2.0.0-alpha.8 and kotlinter 6.0.0's ktlint 2.0.0 run on Kotlin 2.5.0's Analysis API, which brings Guava
+  33.3.1-jre (GHSA-xxph-c9ww-hj94, high), `org.lz4:lz4-java` 1.7.1 (GHSA-cmp6-m4wj-q63q, GHSA-mcr4-qmvw-px4g and
+  GHSA-vqf4-7m7x-wgfc, high, and five more) and OpenTelemetry 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx) to
+  every module's `detekt` and `ktlint` configurations. The root build script raises Guava and OpenTelemetry there to the catalog's 33.8.0-jre and 1.68.0 and, since org.lz4 has no
   fixed release, substitutes `at.yawk.lz4:lz4-java` 1.15.0, where the project moved, through a new `toolSubstitutions`
   map. None of them reaches a published module.
 - The build no longer uses `pambrose-gradle-plugins`: what its `com.pambrose.testing` and `com.pambrose.kotlinter`
