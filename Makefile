@@ -40,9 +40,11 @@ RELEASE_VERSION_FILES := README.md llms.txt
 # release by having run, though a failed one, like any failed check on HEAD, still stops release-check.
 RELEASE_REQUIRED_JOBS := test.yml/test;test.yml/native-apple;test.yml/native-windows;kdocs.yml/kdocs;zizmor.yml/zizmor;actionlint.yml/actionlint
 # The files release-review shows the changes to: what runs when this host builds, tests or publishes (the Makefile, the
-# Gradle scripts, wrapper, catalog and properties, and the JS toolchain's lockfiles), and the workflows whose checks
-# vouch for a commit. make tests also runs every test and the code they test, so these are only where to look first.
-RELEASE_REVIEW_PATHS := Makefile '*.gradle.kts' gradle gradle.properties gradlew gradlew.bat kotlin-js-store .github
+# Gradle scripts in either language, any buildSrc or included build-logic build, the wrapper, catalog and properties,
+# and the JS toolchain's lockfiles), and the workflows whose checks vouch for a commit. make tests also runs every test
+# and the code they test, so these are only where to look first.
+RELEASE_REVIEW_PATHS := Makefile '*.gradle' '*.gradle.kts' buildSrc build-logic gradle gradle.properties \
+	'*/gradle.properties' gradlew gradlew.bat kotlin-js-store .github
 # The JDKs `make test-jdks` runs the JVM tests on, besides the 17 toolchain that compiles them. Keep it in step with the
 # Weekly workflow's newer-jdk matrix.
 TEST_JDKS := 21 25
@@ -369,33 +371,49 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 # secrets; make release runs it between release-check and make tests. It lists every commit since the previous release
 # (CHANGELOG.md's section below VERSION's, as release-check reads it) with the merged pull request it came from, and
 # the RELEASE_REVIEW_PATHS files they change. A stolen GitHub token could merge a pull request of its own, so stop at a
-# commit you didn't make or mean to merge. One marked ! has no merged pull request or no GitHub signature, so it was
-# pushed rather than merged. This runs from the checkout's own Makefile, which those commits could have changed as
-# well, so a make release that never stops here is a reason to stop too.
+# commit you didn't make or mean to merge. A token can also edit CHANGELOG.md and create a tag (the tag ruleset blocks
+# only moving and deleting one), so the previous release must also be on Maven Central, which takes the publishing
+# secrets, and its tag on RELEASED_BRANCH. A commit marked ! is not GitHub's merge of a pull request into
+# RELEASE_BRANCH or RELEASED_BRANCH, verified and committed by GitHub (web-flow), so it was pushed rather than merged;
+# after a hotfix, the merge of master made locally on the merge-master-into-develop branch shows as one too. Subjects
+# are printed with their control characters removed, so a pull request's title can't rewrite the terminal, and the
+# count after the list shows if a line went missing. This runs from the checkout's own Makefile, which those commits
+# could have changed as well, so a make release that never stops here is a reason to stop too.
 release-review: _require-version ## List the commits since the last release and ask before make tests runs them
 	@prev=$$(awk -v h='## [$(VERSION)]' 'f && /^## \[/ { sub(/^## \[/, ""); sub(/\].*/, ""); print; exit } index($$0, h) == 1 { f = 1 }' CHANGELOG.md); \
 	[ -n "$$prev" ] || { echo "ERROR: CHANGELOG.md has no release section below [$(VERSION)]" >&2; exit 1; }; \
-	git fetch -q origin "refs/tags/$$prev:refs/tags/$$prev" 2>/dev/null; \
-	git merge-base --is-ancestor "refs/tags/$$prev" '$(RELEASE_SHA)' 2>/dev/null \
+	code=$$(curl -sI -o /dev/null -w '%{http_code}' "$(MAVEN_CENTRAL_URL)/core-utils/$$prev/core-utils-$$prev.pom"); \
+	[ "$$code" = 200 ] || { echo "ERROR: $$prev, the release before $(VERSION) in CHANGELOG.md, is not on Maven Central (HTTP $$code)" >&2; exit 1; }; \
+	git fetch -q origin $(RELEASED_BRANCH) "refs/tags/$$prev:refs/tags/$$prev" 2>/dev/null; \
+	base=$$(git rev-parse -q --verify "refs/tags/$$prev^{commit}") \
+		|| { echo "ERROR: there is no tag $$prev, the previous release" >&2; exit 1; }; \
+	git merge-base --is-ancestor "$$base" origin/$(RELEASED_BRANCH) \
+		|| { echo "ERROR: tag $$prev is not on origin/$(RELEASED_BRANCH), so it is not the previous release" >&2; exit 1; }; \
+	git merge-base --is-ancestor "$$base" '$(RELEASE_SHA)' \
 		|| { echo "ERROR: $(RELEASE_SHA) doesn't descend from tag $$prev, the previous release" >&2; exit 1; }; \
-	signed=$$(gh api "repos/{owner}/{repo}/compare/$$prev...$(RELEASE_SHA)?per_page=100" --paginate \
-		--jq '.commits[] | select(.commit.verification.verified) | .sha') \
+	merged=$$(gh api "repos/{owner}/{repo}/compare/$$base...$(RELEASE_SHA)?per_page=100" --paginate \
+		--jq '.commits[] | select(.commit.verification.verified and .committer.login == "web-flow") | .sha') \
 		|| { echo "ERROR: could not compare $$prev with HEAD on GitHub; is gh logged in?" >&2; exit 1; }; \
-	echo "make tests runs these on this host next. The commits since $$prev, the previous release:"; \
-	for sha in $$(git rev-list --reverse "$$prev..$(RELEASE_SHA)"); do \
+	echo "make tests runs these on this host next. The commits since $$prev ($$(git log -1 --format='%h, %cs' "$$base")), the previous release:"; \
+	count=0; \
+	for sha in $$(git rev-list --reverse "$$base..$(RELEASE_SHA)"); do \
+		count=$$((count + 1)); \
 		pr=$$(gh api "repos/{owner}/{repo}/commits/$$sha/pulls" \
-			--jq '[.[] | select(.merged_at != null) | "#\(.number) by \(.user.login)"] | first // ""') \
+			--jq "map(select(.merged_at != null and .merge_commit_sha == \"$$sha\" and (.base.ref == \"$(RELEASE_BRANCH)\" or .base.ref == \"$(RELEASED_BRANCH)\"))) | first | if . == null then \"\" else \"#\(.number) by \(.user.login) into \(.base.ref)\" end") \
 			|| { echo "ERROR: could not read the pull request of $$sha from GitHub" >&2; exit 1; }; \
 		flags=; \
-		[ -n "$$pr" ] || flags="no merged pull request"; \
-		echo "$$signed" | grep -qFx "$$sha" || flags="$${flags:+$$flags, }not signed by GitHub"; \
-		line=$$(git log -1 --format='%h %s' "$$sha" | sed 's/ (#[0-9]*)$$//'); \
-		if [ -n "$$flags" ]; then echo "! $$line [$$flags]"; else echo "  $$line [$$pr]"; fi; \
+		[ -n "$$pr" ] || flags="not a pull request's merge"; \
+		printf '%s\n' "$$merged" | grep -qFx "$$sha" || flags="$${flags:+$$flags; }not committed and signed by GitHub"; \
+		subject=$$(git log -1 --format=%s "$$sha" | LC_ALL=C tr -d '\000-\037\177' | sed 's/ (#[0-9]*)$$//'); \
+		short=$$(git rev-parse --short "$$sha"); \
+		if [ -n "$$flags" ]; then printf '! %s [%s] %s\n' "$$short" "$$flags" "$$subject"; \
+		else printf '  %s [%s] %s\n' "$$short" "$$pr" "$$subject"; fi; \
 	done; \
-	files=$$(git diff --stat=110 "$$prev..$(RELEASE_SHA)" -- $(RELEASE_REVIEW_PATHS)); \
+	echo "$$count commits"; \
+	files=$$(git diff --stat=110 "$$base..$(RELEASE_SHA)" -- $(RELEASE_REVIEW_PATHS)); \
 	echo; echo "The build and CI files they change (read one with: git diff $$prev..HEAD -- <file>):"; \
 	if [ -n "$$files" ]; then printf '%s\n' "$$files" | sed 's/^/ /'; else echo "  none"; fi; \
-	echo "Every file:$$(git diff --shortstat "$$prev..$(RELEASE_SHA)")"; \
+	echo "Every file:$$(git diff --shortstat "$$base..$(RELEASE_SHA)")"; \
 	echo; echo "make tests reads no keychain entry, so deny any keychain prompt while it runs."; \
 	printf 'Did you make, or mean to merge, every commit above? [y/N] ' && read ans && [ "$$ans" = "y" ] \
 		|| { echo "Stopped before make tests; nothing was built or published."; exit 1; }

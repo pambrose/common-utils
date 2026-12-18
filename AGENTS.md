@@ -115,9 +115,13 @@ Run `make help` for a self-documenting list of every target.
   with the merged pull request it came from and who opened it, and the build and CI files they change (the Makefile's
   `RELEASE_REVIEW_PATHS`), then asks before going on. `make release` runs it between `release-check` and
   `make tests`, which runs the release's code on the host whose keychain holds the publishing secrets. It is there for
-  a pull request merged with a stolen GitHub token. A commit marked `!` has no merged pull request or no GitHub
-  signature, so it was pushed rather than merged. It runs from the checkout's own Makefile, which those commits could
-  change as well, so a `make release` that never stops at it is a reason to stop too
+  a pull request merged with a stolen GitHub token. Since such a token can also edit CHANGELOG.md and create a tag, the
+  previous release must be on Maven Central and its tag on `origin/master`. A commit marked `!` is not GitHub's own
+  merge of a pull request into `develop` or `master` (verified, committed by `web-flow`), so it was pushed rather than
+  merged; after a hotfix, the merge of `master` made locally on the merge-master-into-develop branch shows as one too.
+  Subjects lose their control characters, so a pull request's title can't rewrite the terminal, and a count follows
+  the list. It runs from the checkout's own Makefile, which those commits could change as well, so a `make release`
+  that never stops at it is a reason to stop too
 - The Maven Central credentials are a user token's name and password from central.sonatype.com. The Makefile reads
   them from the macOS keychain and passes them only to the publishing commands, as
   `ORG_GRADLE_PROJECT_mavenCentralUsername` and `ORG_GRADLE_PROJECT_mavenCentralPassword`; keep them out of
