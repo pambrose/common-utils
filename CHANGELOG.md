@@ -68,10 +68,22 @@ All notable changes to Common Utils are documented in this file.
   delimiters (EXPOSED-1121), JDBC metadata queries bind or quote table and schema names (EXPOSED-1136), and displayed
   SQL renders binary values as hex literals (EXPOSED-1124)
   ([1.6.2](https://github.com/JetBrains/Exposed/blob/main/CHANGELOG.md#162)). Its dependencies are unchanged.
-- `resend-java` 4.33.0 → 4.34.0, which email-utils exports as `api`: automations accept the `draining`,
-  `quota_exceeded` and `skipped` statuses, `CreateEmailOptions` takes a `topic_id`, and a domain's Domain Connect
-  link can be fetched ([v4.34.0](https://github.com/resend/resend-java/releases/tag/v4.34.0)). Its dependencies are
-  unchanged, so it still brings Jackson 2.21.6 and JSON-java 20250517, which email-utils raises.
+- `resend-java` 4.33.0 → 4.35.0, which email-utils exports as `api`: automations accept the `draining`,
+  `quota_exceeded` and `skipped` statuses and a `skip_repeats` step, `CreateEmailOptions` takes a `topic_id`, and a
+  domain's Domain Connect link can be fetched ([v4.34.0](https://github.com/resend/resend-java/releases/tag/v4.34.0),
+  [v4.35.0](https://github.com/resend/resend-java/releases/tag/v4.35.0)). Its dependencies are unchanged, so it still
+  brings Jackson 2.21.6 and JSON-java 20250517, which email-utils raises.
+- `ktor` 3.6.2 → 3.6.3, which ktor-client-utils, ktor-server-utils, recaptcha-utils and email-utils export as `api`:
+  bug fixes and performance improvements. The client reads a 304 response that carries a nonzero `Content-Length`
+  without a length mismatch (KTOR-9936), `ContentEncoding` no longer fails on 304, 204 and HEAD responses
+  (KTOR-9934), and closing a socket no longer frees its descriptor while a channel coroutine still uses it
+  (KTOR-10103) ([3.6.3](https://github.com/ktorio/ktor/releases/tag/3.6.3)). Its dependencies are unchanged apart
+  from Ktor's own modules.
+- `kotest` 6.2.7 → 6.3.0 (tests only), for every module and the Kotest Gradle plugin. None of its breaking changes
+  reaches these specs: they run sequentially, so concurrent specs and tests moving onto several threads changes
+  nothing, and none uses `runInParallel`, property tests, an `object` spec or a matcher whose result changed. It still
+  runs on JUnit Platform 1.13.4 ([v6.3.0](https://github.com/kotest/kotest/releases/tag/v6.3.0)).
+- `logback` 1.6.8 → 1.6.10 (tests only): fixes to `KryoEncoder` and `KryoDecoder`, which no test uses.
 - Build only: Gradle wrapper 9.9.3 → 9.9.4, detekt 2.0.0-alpha.7 → 2.0.0-alpha.8 (Kotlin 2.5.0's Analysis API, and
   a new `RedundantExplicitOperatorCall` rule, which finds nothing here), Dokka 2.3.0 → 2.3.1, kotlinter 5.7.0 → 6.0.0
   (its first release on ktlint 2.0, here 2.0.0, which asks for no change to the code) and KSP 2.3.14 → 2.3.15.
