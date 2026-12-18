@@ -20,6 +20,12 @@ All notable changes to Common Utils are documented in this file.
   `master` unless it comes from a `hotfix/` branch, and Dependabot's version updates target `develop`. Since
   Dependabot's alerts cover only `master`, `make release-check` judges them against the release commit's dependency
   graph.
+- `make release` runs a new `make release-review` before `make tests`. It lists the commits since the previous release
+  with the pull request each came from, marking one that was pushed rather than merged, and the build and CI files
+  they change, and asks before `make tests` runs them on the host that holds the publishing secrets.
+- The keychain checks that `make release-check` and the publish targets run first look the entries up without reading
+  them, so an entry that asks before every read prompts only when the publish reads it. An empty entry still stops the
+  publish before Gradle runs.
 - Every Gradle run that publishes passes `-PpublishedTargetsOnly`, which makes the multiplatform modules declare only
   the targets in the root build script's `publishedKmpTargets`. The Test workflow's local publish and `make smoke-test`
   publish the same set, and the smoke test compiles for jvm and js. `make release-check` also checks that no `-js`

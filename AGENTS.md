@@ -80,8 +80,8 @@ Run `make help` for a self-documenting list of every target.
   HEAD is the Makefile's `RELEASE_SHA` (HEAD when make started, or the commit `make release` passes down) and the
   working tree is clean
 - `make release` - Release the version in `gradle.properties` once its release PR (the version bump, CHANGELOG,
-  RELEASE_NOTES, README and llms.txt) has merged into `develop`: `make release-check`, then `make tests`, then a
-  confirmation prompt, `make publish-maven-central`, `make release-tag`, which tags the release commit as the version
+  RELEASE_NOTES, README and llms.txt) has merged into `develop`: `make release-check`, then `make release-review`,
+  then `make tests`, then a confirmation prompt, `make publish-maven-central`, `make release-tag`, which tags the release commit as the version
   and pushes the tag, and `make release-promote`, which fast-forwards `master` to it (see Branches). A tag on that
   commit that creating the GitHub release first already made is reused. When the GitHub release
   doesn't exist yet, it prints the `gh release create` command. A tag ruleset ("Protect tags") blocks moving or
@@ -111,15 +111,23 @@ Run `make help` for a self-documenting list of every target.
   check is of `RELEASE_SHA`, which must be HEAD. Finally, no artifact of the version is on Maven Central yet. The
   artifact list comes from
   `settings.gradle.kts` and `kmpModuleNames`, so adding a module needs no Makefile change
+- `make release-review` - Lists every commit since the previous release (CHANGELOG.md's section below the version's)
+  with the merged pull request it came from and who opened it, and the build and CI files they change (the Makefile's
+  `RELEASE_REVIEW_PATHS`), then asks before going on. `make release` runs it between `release-check` and
+  `make tests`, which runs the release's code on the host whose keychain holds the publishing secrets. It is there for
+  a pull request merged with a stolen GitHub token. A commit marked `!` has no merged pull request or no GitHub
+  signature, so it was pushed rather than merged. It runs from the checkout's own Makefile, which those commits could
+  change as well, so a `make release` that never stops at it is a reason to stop too
 - The Maven Central credentials are a user token's name and password from central.sonatype.com. The Makefile reads
   them from the macOS keychain and passes them only to the publishing commands, as
   `ORG_GRADLE_PROJECT_mavenCentralUsername` and `ORG_GRADLE_PROJECT_mavenCentralPassword`; keep them out of
   `~/.gradle/gradle.properties`, which every Gradle build on the machine reads. The entries are shared by every repository that publishes this way. Add them once with
   `security add-generic-password -a maven-central -s maven-central-username -U -w` (and the same for
   `maven-central-password`), which prompts for the value so it stays out of the shell history. Both publish targets
-  check the entries first through `_check-maven-central-env`, which names a missing or empty entry, never its value,
-  and `_check-gpg-env` fails the same way on a missing or empty `gradle-signing-password` (the signing key must have a
-  passphrase). The publish recipes then resolve each secret (`GPG_ENV`, `MAVEN_CENTRAL_ENV`) as a separate shell
+  and `release-check` check the entries first through `_check-maven-central-env`, which names a missing entry, and
+  `_check-gpg-env`, which fails the same way on a missing `gradle-signing-password` (the signing key must have a
+  passphrase). Both look an entry up by its attributes (`keychain_has`) without reading its value, so an entry whose
+  access control asks before every read prompts only when the publish reads it. The publish recipes then resolve each secret (`GPG_ENV`, `MAVEN_CENTRAL_ENV`) as a separate shell
   assignment and export it, stopping before `./gradlew` if a command fails or prints nothing. Don't go back to prefix
   assignments (`VAR="$(...)" ./gradlew`): a failing substitution there still runs Gradle, with the secret set to `""`.
 - The publish runs pass `PUBLISH_GRADLE_OPTS`. `--no-daemon` keeps the secrets in a single-use daemon that exits
@@ -143,7 +151,9 @@ it and raises its alerts against its dependencies. Only `make release` moves it,
 commit on `develop` (`make release-promote`), so never squash, merge, or rebase `develop` into it, which would leave
 the two histories apart. The `Base Branch` workflow fails a pull request into `master` from any branch but a `hotfix/`
 one, and `master`'s branch protection requires it. Both branches' protection requires `test`, `review` and
-GitGuardian, strictly, so a pull request goes behind when its base moves.
+GitGuardian, strictly, so a pull request goes behind when its base moves. On `develop` it binds admins too, so nothing
+reaches it but a pull request whose checks have passed: no direct push, and no `gh pr merge --admin`. `master`'s does
+not, because `make release-promote` pushes the release to it as an admin.
 
 Because GitHub reads them from `master`, a change to `dependabot.yml`, to `cleanup.yml` or `weekly.yml`, or to a
 workflow's `schedule` takes effect at the next release. Dependabot's version updates go to `develop`
