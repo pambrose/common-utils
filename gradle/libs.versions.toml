@@ -38,7 +38,7 @@ kotlinxHtml = "0.12.0"
 serialization = "1.13.0"
 
 # Logging
-logback = "1.6.8"
+logback = "1.6.10"
 logging = "8.0.7"
 
 # Frameworks
@@ -46,7 +46,7 @@ dropwizard = "4.2.40"
 grpc = "1.86.0"
 jakartaServlet = "6.1.0"
 jetty = "12.1.16"
-ktor = "3.6.2"
+ktor = "3.6.3"
 # Tracks the tcnative that grpc pins, bumped by hand with grpc. Deliberately ahead of grpc 1.86.0's 2.0.81.Final
 # (see AGENTS.md); bring the two together again on a later grpc bump.
 tcnative = "2.0.87.Final"
@@ -72,7 +72,7 @@ zipkinReporter = "3.5.3"
 guava = "33.8.0-jre"
 
 # Other
-resend = "4.34.0"
+resend = "4.35.0"
 # No module uses Jackson itself. Resend brings 2.21.6 (email-utils) and Dropwizard Metrics 2.12.7 (service-utils), both
 # with jackson-core and jackson-databind advisories, so those two modules declare both artifacts at this version.
 # It stays on the 2.22 line, nearest what Resend and Metrics are built against: Dependabot ignores Jackson's minor and
@@ -84,7 +84,7 @@ jacksonAnnotations = "2.22"
 orgJson = "20261213"
 
 # Testing
-kotest = "6.2.7"
+kotest = "6.3.0"
 # KSP versions independent of Kotlin since 2.3.0 (required by the kotest plugin)
 ksp = "2.3.15"
 mockk = "1.14.13"

@@ -3,7 +3,7 @@
 	coverage coverage-html coverage-xml coverage-log coverage-verify coverage-open coverage-packages \
 	coverage-modules coverage-clean mutation abi-check abi-update \
 	publish-local publish-local-snapshot publish-snapshot publish-maven-central upgrade-wrapper \
-	release release-check _confirm-release release-tag release-promote \
+	release release-check release-review _confirm-release release-tag release-promote \
 	_check-gpg-env _check-maven-central-env _require-version _require-gradle-version
 
 VERSION := $(shell sed -n 's/^version=\(.*\)/\1/p' gradle.properties)
@@ -39,6 +39,12 @@ RELEASE_VERSION_FILES := README.md llms.txt
 # should wait for, means updating this list. The Dependencies and Weekly workflows' jobs are not on it: they gate no
 # release by having run, though a failed one, like any failed check on HEAD, still stops release-check.
 RELEASE_REQUIRED_JOBS := test.yml/test;test.yml/native-apple;test.yml/native-windows;kdocs.yml/kdocs;zizmor.yml/zizmor;actionlint.yml/actionlint
+# The files release-review shows the changes to: what runs when this host builds, tests or publishes (the Makefile, the
+# Gradle scripts in either language, any buildSrc or included build-logic build, the wrapper, catalog and properties,
+# and the JS toolchain's lockfiles), and the workflows whose checks vouch for a commit. make tests also runs every test
+# and the code they test, so these are only where to look first.
+RELEASE_REVIEW_PATHS := Makefile '*.gradle' '*.gradle.kts' buildSrc build-logic gradle gradle.properties \
+	'*/gradle.properties' gradlew gradlew.bat kotlin-js-store .github
 # The JDKs `make test-jdks` runs the JVM tests on, besides the 17 toolchain that compiles them. Keep it in step with the
 # Weekly workflow's newer-jdk matrix.
 TEST_JDKS := 21 25
@@ -52,6 +58,10 @@ PUBLISHED_TARGETS_ONLY := -PpublishedTargetsOnly
 
 # The shell command that prints keychain entry $(2) of account $(1).
 keychain = security find-generic-password -a "$(1)" -s "$(2)" -w
+# Shell text that succeeds when keychain entry $(2) of account $(1) exists. It reads the entry's attributes, never its
+# value, so an entry that asks before every read asks nothing here; export_secret catches an empty value when the
+# publish reads it.
+keychain_has = security find-generic-password -a "$(1)" -s "$(2)" >/dev/null 2>&1
 
 # The publishing secrets are resolved by shell commands that start the publish recipes' command line, and exported
 # for the ./gradlew run that ends it, rather than given as prefix assignments on that command (VAR="$(...)" ./gradlew):
@@ -357,6 +367,57 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 	done
 	@echo "Ready to release $(VERSION) from $$(git rev-parse --short $(RELEASE_SHA))"
 
+# Asks before make tests runs the release's code on this host, whose keychain holds the signing and Maven Central
+# secrets; make release runs it between release-check and make tests. It lists every commit since the previous release
+# (CHANGELOG.md's section below VERSION's, as release-check reads it) with the merged pull request it came from, and
+# the RELEASE_REVIEW_PATHS files they change. A stolen GitHub token could merge a pull request of its own, so stop at a
+# commit you didn't make or mean to merge. A token can also edit CHANGELOG.md and create a tag (the tag ruleset blocks
+# only moving and deleting one), so the previous release must also be on Maven Central, which takes the publishing
+# secrets, and its tag on RELEASED_BRANCH. A commit marked ! is not GitHub's merge of a pull request into
+# RELEASE_BRANCH or RELEASED_BRANCH, verified and committed by GitHub (web-flow), so it was pushed rather than merged;
+# after a hotfix, the merge of master made locally on the merge-master-into-develop branch shows as one too. Subjects
+# are printed with their control characters removed, so a pull request's title can't rewrite the terminal, and the
+# count after the list shows if a line went missing. This runs from the checkout's own Makefile, which those commits
+# could have changed as well, so a make release that never stops here is a reason to stop too.
+release-review: _require-version ## List the commits since the last release and ask before make tests runs them
+	@prev=$$(awk -v h='## [$(VERSION)]' 'f && /^## \[/ { sub(/^## \[/, ""); sub(/\].*/, ""); print; exit } index($$0, h) == 1 { f = 1 }' CHANGELOG.md); \
+	[ -n "$$prev" ] || { echo "ERROR: CHANGELOG.md has no release section below [$(VERSION)]" >&2; exit 1; }; \
+	code=$$(curl -sI -o /dev/null -w '%{http_code}' "$(MAVEN_CENTRAL_URL)/core-utils/$$prev/core-utils-$$prev.pom"); \
+	[ "$$code" = 200 ] || { echo "ERROR: $$prev, the release before $(VERSION) in CHANGELOG.md, is not on Maven Central (HTTP $$code)" >&2; exit 1; }; \
+	git fetch -q origin $(RELEASED_BRANCH) "refs/tags/$$prev:refs/tags/$$prev" 2>/dev/null; \
+	base=$$(git rev-parse -q --verify "refs/tags/$$prev^{commit}") \
+		|| { echo "ERROR: there is no tag $$prev, the previous release" >&2; exit 1; }; \
+	git merge-base --is-ancestor "$$base" origin/$(RELEASED_BRANCH) \
+		|| { echo "ERROR: tag $$prev is not on origin/$(RELEASED_BRANCH), so it is not the previous release" >&2; exit 1; }; \
+	git merge-base --is-ancestor "$$base" '$(RELEASE_SHA)' \
+		|| { echo "ERROR: $(RELEASE_SHA) doesn't descend from tag $$prev, the previous release" >&2; exit 1; }; \
+	merged=$$(gh api "repos/{owner}/{repo}/compare/$$base...$(RELEASE_SHA)?per_page=100" --paginate \
+		--jq '.commits[] | select(.commit.verification.verified and .committer.login == "web-flow") | .sha') \
+		|| { echo "ERROR: could not compare $$prev with HEAD on GitHub; is gh logged in?" >&2; exit 1; }; \
+	echo "make tests runs these on this host next. The commits since $$prev ($$(git log -1 --format='%h, %cs' "$$base")), the previous release:"; \
+	count=0; \
+	for sha in $$(git rev-list --reverse "$$base..$(RELEASE_SHA)"); do \
+		count=$$((count + 1)); \
+		pr=$$(gh api "repos/{owner}/{repo}/commits/$$sha/pulls" \
+			--jq "map(select(.merged_at != null and .merge_commit_sha == \"$$sha\" and (.base.ref == \"$(RELEASE_BRANCH)\" or .base.ref == \"$(RELEASED_BRANCH)\"))) | first | if . == null then \"\" else \"#\(.number) by \(.user.login) into \(.base.ref)\" end") \
+			|| { echo "ERROR: could not read the pull request of $$sha from GitHub" >&2; exit 1; }; \
+		flags=; \
+		[ -n "$$pr" ] || flags="not a pull request's merge"; \
+		printf '%s\n' "$$merged" | grep -qFx "$$sha" || flags="$${flags:+$$flags; }not committed and signed by GitHub"; \
+		subject=$$(git log -1 --format=%s "$$sha" | LC_ALL=C tr -d '\000-\037\177' | sed 's/ (#[0-9]*)$$//'); \
+		short=$$(git rev-parse --short "$$sha"); \
+		if [ -n "$$flags" ]; then printf '! %s [%s] %s\n' "$$short" "$$flags" "$$subject"; \
+		else printf '  %s [%s] %s\n' "$$short" "$$pr" "$$subject"; fi; \
+	done; \
+	echo "$$count commits"; \
+	files=$$(git diff --stat=110 "$$base..$(RELEASE_SHA)" -- $(RELEASE_REVIEW_PATHS)); \
+	echo; echo "The build and CI files they change (read one with: git diff $$prev..HEAD -- <file>):"; \
+	if [ -n "$$files" ]; then printf '%s\n' "$$files" | sed 's/^/ /'; else echo "  none"; fi; \
+	echo "Every file:$$(git diff --shortstat "$$base..$(RELEASE_SHA)")"; \
+	echo; echo "make tests reads no keychain entry, so deny any keychain prompt while it runs."; \
+	printf 'Did you make, or mean to merge, every commit above? [y/N] ' && read ans && [ "$$ans" = "y" ] \
+		|| { echo "Stopped before make tests; nothing was built or published."; exit 1; }
+
 _confirm-release:
 	@echo "About to publish $(VERSION) from $$(git rev-parse --short $(RELEASE_SHA)) to Maven Central. A Maven Central release can't be removed."
 	@echo "  $(MAVEN_GROUP):<artifact>:$(VERSION) for these artifacts:"
@@ -364,7 +425,8 @@ _confirm-release:
 	@printf 'Continue? [y/N] ' && read ans && [ "$$ans" = "y" ] || { echo "Nothing published."; exit 1; }
 
 # Each step runs only if the one before it passed, so nothing is published until the checkout passes release-check and
-# make tests, which reruns every check task (lint, ABI, the tests of this host's targets and the coverage floors). Every
+# make tests, which reruns every check task (lint, ABI, the tests of this host's targets and the coverage floors), and
+# make tests runs only once release-review has shown what changed since the previous release and you've said yes. Every
 # step inherits this run's exported RELEASE_SHA, so publishing, tagging and promoting stop if HEAD has moved off the
 # commit release-check verified, or the working tree has changed, since. release-tag then tags that commit as VERSION
 # and pushes the tag, if a GitHub release created first hasn't already, and release-promote fast-forwards master to
@@ -372,6 +434,7 @@ _confirm-release:
 # the remaining targets: release-check refuses a version already published.
 release: ## Gate, test, then publish VERSION to Maven Central (asks first), tag it and fast-forward master to it
 	$(MAKE) release-check
+	@$(MAKE) --no-print-directory release-review
 	$(MAKE) tests
 	@$(MAKE) --no-print-directory _confirm-release
 	$(MAKE) publish-maven-central
@@ -427,8 +490,9 @@ upgrade-wrapper: _require-gradle-version ## Re-run the Gradle wrapper task at th
 	./gradlew wrapper --gradle-version=$(GRADLE_VERSION) --distribution-type=bin --gradle-distribution-sha256-sum=$$sum && \
 	./gradlew wrapper --gradle-version=$(GRADLE_VERSION) --distribution-type=bin --gradle-distribution-sha256-sum=$$sum
 
-# Fails, naming the keychain entry and never its value, when the signing key's passphrase is missing or empty: the
-# signing key must have one
+# Fails, naming the keychain entry, when the signing key's passphrase is missing: the signing key must have one. It reads
+# no secret (keychain_has), so it raises no keychain prompt; GPG_ENV fails on an empty passphrase when the publish
+# reads it.
 _check-gpg-env:
 	@if [ -z "$$GPG_SIGNING_KEY_ID" ]; then \
 		echo "ERROR: GPG_SIGNING_KEY_ID is not set" >&2; exit 1; \
@@ -436,16 +500,17 @@ _check-gpg-env:
 	@if ! gpg --list-secret-keys "$$GPG_SIGNING_KEY_ID" >/dev/null 2>&1; then \
 		echo "ERROR: no GPG secret key found for GPG_SIGNING_KEY_ID=$$GPG_SIGNING_KEY_ID" >&2; exit 1; \
 	fi
-	@if [ -z "$$($(call keychain,gpg-signing,gradle-signing-password) 2>/dev/null)" ]; then \
-		echo "ERROR: keychain entry 'gradle-signing-password' (account 'gpg-signing') is missing or empty; add it with: security add-generic-password -a gpg-signing -s gradle-signing-password -U -w" >&2; \
+	@if ! $(call keychain_has,gpg-signing,gradle-signing-password); then \
+		echo "ERROR: keychain entry 'gradle-signing-password' (account 'gpg-signing') is missing; add it with: security add-generic-password -a gpg-signing -s gradle-signing-password -U -w" >&2; \
 		exit 1; \
 	fi
 
-# Fails, naming the keychain entry and never its value, when either of Maven Central's credentials is missing or empty
+# Fails, naming the keychain entry, when either of Maven Central's credentials is missing. Like _check-gpg-env, it reads
+# no secret; MAVEN_CENTRAL_ENV fails on an empty one when the publish reads it.
 _check-maven-central-env:
 	@for entry in maven-central-username maven-central-password; do \
-		if [ -z "$$($(call keychain,maven-central,$$entry) 2>/dev/null)" ]; then \
-			echo "ERROR: keychain entry '$$entry' (account 'maven-central') is missing or empty; add it with: security add-generic-password -a maven-central -s $$entry -U -w" >&2; \
+		if ! $(call keychain_has,maven-central,$$entry); then \
+			echo "ERROR: keychain entry '$$entry' (account 'maven-central') is missing; add it with: security add-generic-password -a maven-central -s $$entry -U -w" >&2; \
 			exit 1; \
 		fi; \
 	done
