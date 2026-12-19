@@ -116,7 +116,10 @@ Run `make help` for a self-documenting list of every target.
   `RELEASE_REVIEW_PATHS`), then asks before going on. `make release` runs it between `release-check` and
   `make tests`, which runs the release's code on the host whose keychain holds the publishing secrets. It is there for
   a pull request merged with a stolen GitHub token. Since such a token can also edit CHANGELOG.md and create a tag, the
-  previous release must be on Maven Central and its tag on `origin/master`. A commit marked `!` is not GitHub's own
+  previous release must be on Maven Central and its tag on `origin/master`, and its CHANGELOG.md heading must be a plain
+  `X.Y.Z` version (the Makefile's `read_prev_release`, which `release-check` uses too): a heading such as
+  `[6.0.0/core-utils-6.0.0.pom#]` would pass the Maven Central check, since curl drops the URL's fragment, while
+  naming a tag the token could create. A commit marked `!` is not GitHub's own
   merge of a pull request into `develop` or `master` (verified, committed by `web-flow`), so it was pushed rather than
   merged; after a hotfix, the merge of `master` made locally on the merge-master-into-develop branch shows as one too.
   Subjects lose their control characters, so a pull request's title can't rewrite the terminal, and a count follows
