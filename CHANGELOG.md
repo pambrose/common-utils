@@ -47,6 +47,9 @@ All notable changes to Common Utils are documented in this file.
   classpaths are unchanged; their lint now also leaves generated sources under `build/` out, as the KMP modules' did.
   The catalog drops `gradlePlugins` and both plugin aliases, and `settings.gradle.kts` drops the filter that let only
   Maven Central serve `com.pambrose` plugins. The Kotlin compiler is now the catalog's `kotlin` alone.
+- The Test workflow's `test` job stops its Gradle and Kotlin daemons after `build`. Left running, they held about
+  13.5 GB of the runner's 16 GB, and on pushes to `develop` the publish step's Dokka workers then used up the memory
+  and swap, which shut the runner down.
 
 ### Documentation
 
