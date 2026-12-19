@@ -22,7 +22,9 @@ All notable changes to Common Utils are documented in this file.
   graph.
 - `make release` runs a new `make release-review` before `make tests`. It lists the commits since the previous release
   with the pull request each came from, marking one that was pushed rather than merged, and the build and CI files
-  they change, and asks before `make tests` runs them on the host that holds the publishing secrets.
+  they change, and asks before `make tests` runs them on the host that holds the publishing secrets. It and
+  `make release-check` fail unless the previous release's CHANGELOG.md heading is a plain `X.Y.Z` version, since
+  both use it in a URL, a tag name or a regex.
 - The keychain checks that `make release-check` and the publish targets run first look the entries up without reading
   them, so an entry that asks before every read prompts only when the publish reads it. An empty entry still stops the
   publish before Gradle runs.
