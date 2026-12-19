@@ -54,6 +54,15 @@ jobs:
       - name: Build and test
         run: ./gradlew build
 
+      # `build` leaves its Gradle daemon (-Xmx8g) and the Kotlin daemon, which inherits that heap, holding about 13.5 GB
+      # of the runner's 16 GB. Reusing them, the publish step's Dokka workers (one per CPU, each near 1 GB) used up the
+      # memory and the swap, and the runner shut down. Nothing after `build` compiles the main project, so stop both, and
+      # the next step starts a fresh daemon. On a runner, `--stop` reaches only this build's daemon.
+      - name: Stop the build's daemons
+        run: |
+          ./gradlew --stop
+          pkill -f org.jetbrains.kotlin.daemon.KotlinCompileDaemon || true
+
       # Builds the POMs, Gradle module metadata, and sources and javadoc jars, which otherwise surface only at
       # release time. -PpublishedTargetsOnly limits it to what a release publishes, as the Makefile's
       # PUBLISHED_TARGETS_ONLY does: the JVM modules' publications and the BOM's, and the KMP modules' root, jvm and js
