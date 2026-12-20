@@ -53,7 +53,7 @@ tcnative = "2.0.87.Final"
 
 # Data
 exposed = "1.6.2"
-h2 = "2.5.252"
+h2 = "2.6.260"
 redis = "8.1.0"
 
 # Scripting
