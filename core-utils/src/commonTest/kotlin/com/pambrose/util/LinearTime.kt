@@ -41,9 +41,11 @@ private val DEFAULT_HANG_BOUND = 10.seconds
  * platform a regression fails once its times reach that. [hangBound] caps every subject, so a regression fails instead
  * of running on to the longest; [lengths] must grow slowly enough that the first subject past it still finishes.
  *
- * A run over its bound is repeated, up to [ATTEMPTS] runs in all, and the first within it counts (or the fastest, when
- * none is), so a GC pause or a busy runner would have to slow every attempt to fail the test. A run past [hangBound]
- * isn't repeated. [run] may make its own assertions, which fail with [describe]'s text and the length as their clue.
+ * A run over its bound is repeated, up to [ATTEMPTS] runs in all, and the first within it counts (or the closest to it,
+ * when none is). Each repeat first times the shorter subject again, so both times come from the same moment: a machine
+ * that turns busy after the shorter subject was timed slows every attempt, and against the old time they would all
+ * fail. A run past [hangBound] isn't repeated. [run] may make its own assertions, which fail with [describe]'s text and
+ * the length as their clue.
  */
 internal fun <S> shouldTakeLinearTime(
   lengths: Sequence<Int>,
@@ -52,33 +54,54 @@ internal fun <S> shouldTakeLinearTime(
   hangBound: Duration = DEFAULT_HANG_BOUND,
   run: (subject: S) -> Unit,
 ) {
-  val earlier = mutableListOf<Pair<Int, Duration>>()
+  val earlier = mutableListOf<Timed<S>>()
   for (length in lengths) {
     val subject = subjectOf(length)
-    val reference = earlier.lastOrNull { (shorter, _) -> shorter * REFERENCE_RATIO <= length }
-    val bound =
-      reference?.second?.takeIf { it >= MIN_TIMED }?.let { minOf(hangBound, it * MAX_SLOWDOWN) } ?: hangBound
+    val reference = earlier.lastOrNull { it.length * REFERENCE_RATIO <= length }
     val label = "${describe(subject)} at length $length"
-    val elapsed = withClue(label) { timeOf(subject, bound, hangBound, run) }
-    val compared = reference?.let { (shorter, time) -> ", and at length $shorter took $time" }.orEmpty()
-    withClue("$label took $elapsed$compared") {
-      elapsed shouldBeLessThan bound
+    val attempt = withClue(label) { attemptOn(subject, reference, hangBound, run) }
+    val compared = reference?.let { ", and at length ${it.length} took ${attempt.referenceTime}" }.orEmpty()
+    withClue("$label took ${attempt.elapsed}$compared") {
+      attempt.elapsed shouldBeLessThan attempt.bound
     }
-    earlier += length to elapsed
+    earlier += Timed(length, subject, attempt.elapsed)
   }
 }
 
-private fun <S> timeOf(
+private class Timed<S>(
+  val length: Int,
+  val subject: S,
+  val elapsed: Duration,
+)
+
+private class Attempt(
+  val elapsed: Duration,
+  val bound: Duration,
+  val referenceTime: Duration?,
+) {
+  fun isRepeatable(hangBound: Duration): Boolean = elapsed in bound..<hangBound
+}
+
+private fun <S> attemptOn(
   subject: S,
-  bound: Duration,
+  reference: Timed<S>?,
   hangBound: Duration,
   run: (subject: S) -> Unit,
-): Duration {
-  var fastest = Duration.INFINITE
-  repeat(ATTEMPTS) {
-    val elapsed = measureTime { run(subject) }
-    if (elapsed < bound || elapsed >= hangBound) return elapsed
-    fastest = minOf(fastest, elapsed)
+): Attempt {
+  val first = Attempt(
+    elapsed = measureTime { run(subject) },
+    bound = reference?.elapsed?.takeIf { it >= MIN_TIMED }?.let { boundFrom(it, hangBound) } ?: hangBound,
+    referenceTime = reference?.elapsed,
+  )
+  val attempts = mutableListOf(first)
+  while (reference != null && attempts.size < ATTEMPTS && attempts.last().isRepeatable(hangBound)) {
+    val referenceTime = measureTime { run(reference.subject) }
+    attempts += Attempt(measureTime { run(subject) }, boundFrom(referenceTime, hangBound), referenceTime)
   }
-  return fastest
+  return attempts.minBy { it.elapsed / it.bound }
 }
+
+private fun boundFrom(
+  referenceTime: Duration,
+  hangBound: Duration,
+): Duration = minOf(hangBound, referenceTime * MAX_SLOWDOWN)
