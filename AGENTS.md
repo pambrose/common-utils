@@ -427,8 +427,10 @@ its findings as a PR review. The profile lives in the project's configuration on
 and the check is not required on `develop` or `master`. A finding can be suppressed from the results page that the
 check links to.
 
-Codacy (`gh/pambrose/common-utils` on app.codacy.com) analyzes master and every pull request through its GitHub
-App, as the `Codacy Static Code Analysis` check, which is not required on either branch. Its tool settings live on
+Codacy (`gh/pambrose/common-utils` on app.codacy.com) analyzes master and every pull request, as the
+`Codacy Static Code Analysis` check, which is not required on either branch. Its GitHub App posts the check, but the
+repository's `api.codacy.com` webhook (push and pull request events) is what triggers it, so keep that webhook: while
+it was deleted, from 2026-12-18 to 2026-12-20, no pull request got the check. Its tool settings live on
 codacy.io, not in the repository. Its detekt reads `config/detekt/detekt.yml` (the tool's configuration-file
 setting), so it reports what the local detekt tasks do, with one difference: it also analyzes the Gradle build
 scripts, which they skip, so a function in a `*.gradle.kts` file has to stay under the same 60-line `LongMethod`
