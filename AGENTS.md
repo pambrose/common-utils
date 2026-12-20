@@ -330,6 +330,12 @@ Every job in `test.yml` that runs Gradle, and `weekly.yml`'s `newer-jdk`, upload
 `**/build/test-results/` as a `reports-<job>` artifact when it fails, kept 14 days, so a failure can be read in the
 HTML reports.
 
+The `test` job stops its Gradle and Kotlin daemons once `build` has passed. They hold about 13.5 GB of a hosted
+runner's 16 GB by then (the Gradle daemon's `-Xmx8g`, which the Kotlin daemon inherits), and when the publish step
+reused them, its Dokka workers ran the runner out of memory and swap, which ends the job with "The runner has
+received a shutdown signal" or "lost communication with the server" and no error from the build. Pull requests
+skip that Dokka run, so only pushes to `develop` and `master` (and a run started by hand) failed this way.
+
 The Codecov upload has a job of its own, `codecov` in `test.yml`, so `CODECOV_TOKEN` never reaches a job that runs
 the build, which compiles Dependabot-proposed versions. `test` saves the aggregated `build/reports/kover/report.xml`
 as the `kover-report` artifact (7 days); `codecov` checks out the repository without running anything from it (the
