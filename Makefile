@@ -119,6 +119,17 @@ check_release_commit = \
 	[ -z "$$(git status --porcelain)" ] \
 		|| { echo "ERROR: the working tree is not clean; $(1)" >&2; exit 1; };
 
+# Shell text that sets prev to the previous release, the CHANGELOG.md section below VERSION's, which release-check and
+# release-review judge the release against, and fails unless it is a plain X.Y.Z version. Both put it in a URL, a tag
+# name or a regex: a heading such as [6.0.0/core-utils-6.0.0.pom#] would pass release-review's Maven Central check,
+# since curl drops the URL's fragment and fetches 6.0.0's POM, while naming a tag that anyone able to create tags
+# could make. The error doesn't print the heading, which could hold control characters.
+read_prev_release = \
+	prev=$$(awk -v h='\#\# [$(VERSION)]' 'f && /^\#\# \[/ { sub(/^\#\# \[/, ""); sub(/\].*/, ""); print; exit } index($$0, h) == 1 { f = 1 }' CHANGELOG.md); \
+	[ -n "$$prev" ] || { echo "ERROR: CHANGELOG.md has no release section below [$(VERSION)]" >&2; exit 1; }; \
+	printf '%s\n' "$$prev" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+' \
+		|| { echo "ERROR: the release section below [$(VERSION)] in CHANGELOG.md is not headed by an X.Y.Z version" >&2; exit 1; };
+
 default: help
 
 help:  ## Show this help (list of targets)
@@ -305,8 +316,7 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 		|| { echo "ERROR: RELEASE_NOTES.md has no '## v$(VERSION)' section dated YYYY-MM-DD" >&2; exit 1; }
 	@missing=$$(for f in $(RELEASE_VERSION_FILES); do grep -qF '$(VERSION)' "$$f" || echo "  $$f"; done); \
 	[ -z "$$missing" ] || { printf 'ERROR: not bumped to $(VERSION):\n%s\n' "$$missing" >&2; exit 1; }
-	@prev=$$(awk -v h='## [$(VERSION)]' 'f && /^## \[/ { sub(/^## \[/, ""); sub(/\].*/, ""); print; exit } index($$0, h) == 1 { f = 1 }' CHANGELOG.md); \
-	[ -n "$$prev" ] || { echo "ERROR: CHANGELOG.md has no release section below [$(VERSION)]" >&2; exit 1; }; \
+	@$(read_prev_release) \
 	p=$$(printf '%s' "$$prev" | sed 's/\./\\./g'); \
 	stale=$$(grep -nE "$(subst .,\.,$(MAVEN_GROUP)):[^:\"]+:$$p([^0-9.]|\$$)|<version>$$p</version>|^- Version: $$p\$$" \
 		$(RELEASE_VERSION_FILES) | sed 's/^/  /'); \
@@ -376,12 +386,12 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 # secrets, and its tag on RELEASED_BRANCH. A commit marked ! is not GitHub's merge of a pull request into
 # RELEASE_BRANCH or RELEASED_BRANCH, verified and committed by GitHub (web-flow), so it was pushed rather than merged;
 # after a hotfix, the merge of master made locally on the merge-master-into-develop branch shows as one too. Subjects
-# are printed with their control characters removed, so a pull request's title can't rewrite the terminal, and the
-# count after the list shows if a line went missing. This runs from the checkout's own Makefile, which those commits
+# are printed as printable ASCII, every other byte as ?, so a pull request's title can't rewrite the terminal or
+# disguise itself with a C1 control, a bidirectional override or a zero-width character, and the count after the list
+# shows if a line went missing. This runs from the checkout's own Makefile, which those commits
 # could have changed as well, so a make release that never stops here is a reason to stop too.
 release-review: _require-version ## List the commits since the last release and ask before make tests runs them
-	@prev=$$(awk -v h='## [$(VERSION)]' 'f && /^## \[/ { sub(/^## \[/, ""); sub(/\].*/, ""); print; exit } index($$0, h) == 1 { f = 1 }' CHANGELOG.md); \
-	[ -n "$$prev" ] || { echo "ERROR: CHANGELOG.md has no release section below [$(VERSION)]" >&2; exit 1; }; \
+	@$(read_prev_release) \
 	code=$$(curl -sI -o /dev/null -w '%{http_code}' "$(MAVEN_CENTRAL_URL)/core-utils/$$prev/core-utils-$$prev.pom"); \
 	[ "$$code" = 200 ] || { echo "ERROR: $$prev, the release before $(VERSION) in CHANGELOG.md, is not on Maven Central (HTTP $$code)" >&2; exit 1; }; \
 	git fetch -q origin $(RELEASED_BRANCH) "refs/tags/$$prev:refs/tags/$$prev" 2>/dev/null; \
@@ -404,7 +414,7 @@ release-review: _require-version ## List the commits since the last release and 
 		flags=; \
 		[ -n "$$pr" ] || flags="not a pull request's merge"; \
 		printf '%s\n' "$$merged" | grep -qFx "$$sha" || flags="$${flags:+$$flags; }not committed and signed by GitHub"; \
-		subject=$$(git log -1 --format=%s "$$sha" | LC_ALL=C tr -d '\000-\037\177' | sed 's/ (#[0-9]*)$$//'); \
+		subject=$$(git log -1 --format=%s "$$sha" | LC_ALL=C tr -c ' -~\n' '?' | sed 's/ (#[0-9]*)$$//'); \
 		short=$$(git rev-parse --short "$$sha"); \
 		if [ -n "$$flags" ]; then printf '! %s [%s] %s\n' "$$short" "$$flags" "$$subject"; \
 		else printf '  %s [%s] %s\n' "$$short" "$$pr" "$$subject"; fi; \
