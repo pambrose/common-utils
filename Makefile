@@ -386,8 +386,9 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 # secrets, and its tag on RELEASED_BRANCH. A commit marked ! is not GitHub's merge of a pull request into
 # RELEASE_BRANCH or RELEASED_BRANCH, verified and committed by GitHub (web-flow), so it was pushed rather than merged;
 # after a hotfix, the merge of master made locally on the merge-master-into-develop branch shows as one too. Subjects
-# are printed with their control characters removed, so a pull request's title can't rewrite the terminal, and the
-# count after the list shows if a line went missing. This runs from the checkout's own Makefile, which those commits
+# are printed as printable ASCII, every other byte as ?, so a pull request's title can't rewrite the terminal or
+# disguise itself with a C1 control, a bidirectional override or a zero-width character, and the count after the list
+# shows if a line went missing. This runs from the checkout's own Makefile, which those commits
 # could have changed as well, so a make release that never stops here is a reason to stop too.
 release-review: _require-version ## List the commits since the last release and ask before make tests runs them
 	@$(read_prev_release) \
@@ -413,7 +414,7 @@ release-review: _require-version ## List the commits since the last release and 
 		flags=; \
 		[ -n "$$pr" ] || flags="not a pull request's merge"; \
 		printf '%s\n' "$$merged" | grep -qFx "$$sha" || flags="$${flags:+$$flags; }not committed and signed by GitHub"; \
-		subject=$$(git log -1 --format=%s "$$sha" | LC_ALL=C tr -d '\000-\037\177' | sed 's/ (#[0-9]*)$$//'); \
+		subject=$$(git log -1 --format=%s "$$sha" | LC_ALL=C tr -c ' -~\n' '?' | sed 's/ (#[0-9]*)$$//'); \
 		short=$$(git rev-parse --short "$$sha"); \
 		if [ -n "$$flags" ]; then printf '! %s [%s] %s\n' "$$short" "$$flags" "$$subject"; \
 		else printf '  %s [%s] %s\n' "$$short" "$$pr" "$$subject"; fi; \

@@ -122,7 +122,8 @@ Run `make help` for a self-documenting list of every target.
   naming a tag the token could create. A commit marked `!` is not GitHub's own
   merge of a pull request into `develop` or `master` (verified, committed by `web-flow`), so it was pushed rather than
   merged; after a hotfix, the merge of `master` made locally on the merge-master-into-develop branch shows as one too.
-  Subjects lose their control characters, so a pull request's title can't rewrite the terminal, and a count follows
+  Subjects are printed as printable ASCII, every other byte as `?`, so a pull request's title can't rewrite the
+  terminal or disguise itself with a C1 control, a bidirectional override or a zero-width character, and a count follows
   the list. It runs from the checkout's own Makefile, which those commits could change as well, so a `make release`
   that never stops at it is a reason to stop too
 - The Maven Central credentials are a user token's name and password from central.sonatype.com. The Makefile reads
