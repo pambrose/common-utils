@@ -109,7 +109,8 @@ private val needsNonLoopbackAddress: EnabledOrReasonIf = {
 }
 
 // Runs block with a function that snapshots the log events emitted by the service package in the meantime, DEBUG
-// events included.
+// events included. They come from every service in the package, so a test that checks the exact lines needs the test
+// before it to have waited for its services' listeners (whileRunning and stopAndAwaitListeners do).
 private inline fun <T> capturingServiceLogs(block: (logs: () -> List<ILoggingEvent>) -> T): T {
   val appender = ListAppender<ILoggingEvent>().apply { start() }
   val logger = LoggerFactory.getLogger(AbstractGenericService::class.java.packageName) as Logger
@@ -964,8 +965,9 @@ class GenericServiceTests : StringSpec() {
           val service = TestJettyService()
           service.startSync()
           awaitInfo(logs, "All TestJettyService services healthy")
-          service.close()
-          // The ServiceManager's listener can still be running when close() returns.
+          // Returns once the service has logged "Terminated", which close() can return before.
+          service.stopAndAwaitListeners()
+          // The ServiceManager's listener can still be running then too.
           awaitInfo(logs, "All TestJettyService services stopped")
           logs()
         }
@@ -995,7 +997,7 @@ class GenericServiceTests : StringSpec() {
           val service = TestJettyService(admin = enabledAdmin(), metrics = enabledMetrics())
           service.startSync()
           awaitInfo(logs, "All TestJettyService services healthy")
-          service.close()
+          service.stopAndAwaitListeners()
           awaitInfo(logs, "All TestJettyService services stopped")
           logs()
         }
