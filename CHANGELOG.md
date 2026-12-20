@@ -91,6 +91,7 @@ All notable changes to Common Utils are documented in this file.
   nothing, and none uses `runInParallel`, property tests, an `object` spec or a matcher whose result changed. It still
   runs on JUnit Platform 1.13.4 ([v6.3.0](https://github.com/kotest/kotest/releases/tag/v6.3.0)).
 - `logback` 1.6.8 → 1.6.10 (tests only): fixes to `KryoEncoder` and `KryoDecoder`, which no test uses.
+- `h2` 2.5.252 → 2.6.260 (tests only)
 - Build only: Gradle wrapper 9.9.3 → 9.9.4, detekt 2.0.0-alpha.7 → 2.0.0-alpha.8 (Kotlin 2.5.0's Analysis API, and
   a new `RedundantExplicitOperatorCall` rule, which finds nothing here), Dokka 2.3.0 → 2.3.1, kotlinter 5.7.0 → 6.0.0
   (its first release on ktlint 2.0, here 2.0.0, which asks for no change to the code) and KSP 2.3.14 → 2.3.15.
