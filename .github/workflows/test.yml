@@ -83,7 +83,8 @@ jobs:
       - name: Generate Kover XML coverage report
         run: ./gradlew koverXmlReport
 
-      # The codecov job uploads it, so that the Codecov token never reaches a job that runs the build.
+      # The codecov job uploads it, so that the id-token permission Codecov's upload needs never reaches a job that
+      # runs the build.
       - name: Save the coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -105,15 +106,20 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Uploads the test job's aggregated coverage report to Codecov. It holds CODECOV_TOKEN and runs nothing from the
-  # checkout, which is here only so that Codecov's uploader can list the repository's files and map the report's
-  # package paths to them. With disable_search and the noop plugin the uploader sends that one report and processes no
-  # other file. A failed upload doesn't fail the job (fail_ci_if_error: false), so it is not in the Makefile's
-  # RELEASE_REQUIRED_JOBS: the test job's build already enforces Kover's floors.
+  # Uploads the test job's aggregated coverage report to Codecov. It authenticates with a short-lived GitHub OIDC token
+  # (use_oidc, hence id-token: write), so no Codecov secret is stored, and a pull request from a fork, which gets no
+  # OIDC token, uploads tokenless. It runs nothing from the checkout, which is here only so that Codecov's uploader can
+  # list the repository's files and map the report's package paths to them. With disable_search and the noop plugin the
+  # uploader sends that one report and processes no other file. A failed upload doesn't fail the job
+  # (fail_ci_if_error: false), so it is not in the Makefile's RELEASE_REQUIRED_JOBS: the test job's build already
+  # enforces Kover's floors.
   codecov:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read # the checkout
+      id-token: write # the OIDC token Codecov's upload authenticates with
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,7 +135,7 @@ jobs:
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          use_oidc: true
           files: build/reports/kover/report.xml
           disable_search: true
           plugins: noop
