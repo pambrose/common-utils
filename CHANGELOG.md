@@ -2,7 +2,11 @@
 
 All notable changes to Common Utils are documented in this file.
 
-## [Unreleased]
+## [6.1.0] - 2026-12-20
+
+This minor release stops publishing the multiplatform modules' wasmJs and Native artifacts and updates libraries that
+consumers inherit. No library code or public API changed, so it is binary compatible with 6.0.0 for JVM and JS
+consumers.
 
 ### Changed
 
@@ -54,11 +58,16 @@ All notable changes to Common Utils are documented in this file.
 - The Test workflow's `test` job stops its Gradle and Kotlin daemons after `build`. Left running, they held about
   13.5 GB of the runner's 16 GB, and on pushes to `develop` the publish step's Dokka workers then used up the memory
   and swap, which shut the runner down.
+- Timing-sensitive tests no longer fail on a busy machine. The linear-time specs for `maskUrlCredentials` and the globs
+  compare how the time grows with the input instead of holding it to a fixed bound, and a retry times both inputs
+  again. service-utils' lifecycle logging tests wait until a stopped service's listeners have run.
 
 ### Documentation
 
 - README states Gradle 9.9.4, and llms.txt JSON-java 20261213. AGENTS.md drops Dokka from the build-only raises and
   gives netty-tcnative as 2.0.87.Final.
+- AGENTS.md notes that Codacy's pull request check depends on the repository's `api.codacy.com` webhook, and the
+  security audit names KT-92404, the upstream report of SA-021.
 
 ### Dependency changes
 
@@ -95,6 +104,7 @@ All notable changes to Common Utils are documented in this file.
 - Build only: Gradle wrapper 9.9.3 → 9.9.4, detekt 2.0.0-alpha.7 → 2.0.0-alpha.8 (Kotlin 2.5.0's Analysis API, and
   a new `RedundantExplicitOperatorCall` rule, which finds nothing here), Dokka 2.3.0 → 2.3.1, kotlinter 5.7.0 → 6.0.0
   (its first release on ktlint 2.0, here 2.0.0, which asks for no change to the code) and KSP 2.3.14 → 2.3.15.
+- Bump project version to 6.1.0
 
 ## [6.0.0] - 2026-12-06
 

@@ -5,6 +5,48 @@ Release details are sourced from [GitHub Releases](https://github.com/pambrose/c
 
 ---
 
+## v6.1.0 — 2026-12-20
+
+A minor release that publishes the multiplatform modules for JVM and JS only, and updates libraries that consumers
+inherit, among them Ktor, Exposed and `resend-java`. No library code or public API changed, so it is binary compatible
+with 6.0.0 for JVM and JS consumers. **If you use the wasmJs or Native artifacts, stay on 6.0.0**, the last release
+that has them.
+
+### Behavior changes
+
+- **No wasmJs or Native artifacts**: core-utils, json-utils and ktor-client-utils publish only their JVM (`-jvm`) and
+  JS (`-js`) artifacts, besides the root multiplatform artifact. A build that targets wasmJs, iOS, macOS, tvOS,
+  watchOS, Linux or Windows can't resolve 6.1.0 for those targets. JVM and JS builds need no change, and neither do
+  users of the other modules. The code is still built and tested on every one of those targets.
+
+### Highlights
+
+- **Ktor 3.6.3**: the client reads a 304 response that carries a nonzero `Content-Length` without a length mismatch,
+  and `ContentEncoding` no longer fails on 304, 204 and HEAD responses.
+- **Exposed 1.6.2**: fixes to how SQL is rendered, among them that MySQL and MariaDB string literals escape
+  backslashes and that a query comment rejects block-comment delimiters.
+- **`resend-java` 4.35.0**: new automation statuses and a `skip_repeats` step, and a `topic_id` on
+  `CreateEmailOptions`.
+- **Release process**: pull requests go to a `develop` branch, and `master` holds the last release. `make release`
+  lists the commits and build files a release brings and asks before it runs them, and the Codecov upload uses a
+  short-lived OIDC token instead of a stored secret.
+- **Simpler build**: the Gradle build no longer uses the `pambrose-gradle-plugins` convention plugins.
+
+### Dependency bumps
+
+- `ktor` 3.6.2 → 3.6.3 (ktor-client-utils, ktor-server-utils, recaptcha-utils and email-utils, `api`)
+- `exposed` 1.6.1 → 1.6.2 (exposed-utils, `api`)
+- `resend-java` 4.33.0 → 4.35.0 (email-utils, `api`)
+- `netty-tcnative-boringssl-static` 2.0.86.Final → 2.0.87.Final (grpc-utils, runtime)
+- JSON-java 20260814 → 20261213 (email-utils, runtime)
+- Tests only: `kotest` 6.2.7 → 6.3.0, `logback` 1.6.8 → 1.6.10 and `h2` 2.5.252 → 2.6.260
+- Build only: Gradle 9.9.3 → 9.9.4, detekt 2.0.0-alpha.7 → 2.0.0-alpha.8, Dokka 2.3.0 → 2.3.1, kotlinter 5.7.0 →
+  6.0.0 and KSP 2.3.14 → 2.3.15
+
+**Full Changelog**: https://github.com/pambrose/common-utils/compare/6.0.0...6.1.0
+
+---
+
 ## v6.0.0 — 2026-12-06
 
 A major release that fixes every item of the
