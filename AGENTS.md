@@ -336,14 +336,15 @@ reused them, its Dokka workers ran the runner out of memory and swap, which ends
 received a shutdown signal" or "lost communication with the server" and no error from the build. Pull requests
 skip that Dokka run, so only pushes to `develop` and `master` (and a run started by hand) failed this way.
 
-The Codecov upload has a job of its own, `codecov` in `test.yml`, so `CODECOV_TOKEN` never reaches a job that runs
-the build, which compiles Dependabot-proposed versions. `test` saves the aggregated `build/reports/kover/report.xml`
-as the `kover-report` artifact (7 days); `codecov` checks out the repository without running anything from it (the
+The Codecov upload has a job of its own, `codecov` in `test.yml`. It authenticates with a GitHub OIDC token
+(`use_oidc: true`), so no Codecov secret is stored. Only that job holds `id-token: write`, so the permission never
+reaches a job that runs the build, which compiles Dependabot-proposed versions. A pull request from a fork gets no
+OIDC token, and the action uploads its report tokenless instead. `test` saves the aggregated
+`build/reports/kover/report.xml` as the `kover-report` artifact (7 days); `codecov` checks out the repository without running anything from it (the
 uploader's file list maps the report's package paths to files), downloads the report and uploads that one file
 (`disable_search: true`, `plugins: noop`). It is not in `RELEASE_REQUIRED_JOBS`, since a failed upload doesn't fail
 it (`fail_ci_if_error: false`) and `test` enforces the coverage floors; a failed `codecov` job still blocks
-`release-check`, like any failed check on HEAD. zizmor's auditor persona (not the default one CI runs) still reports
-`secrets-outside-env` for it, since the token is a repository secret rather than an environment's.
+`release-check`, like any failed check on HEAD.
 
 `dependencies.yml` gives GitHub the resolved dependency graph. GitHub's own graph reads only the catalog and the
 build scripts, so without it Dependabot sees none of the transitive dependencies (Netty, Jackson, protobuf, ...)

@@ -26,6 +26,8 @@ All notable changes to Common Utils are documented in this file.
 - The keychain checks that `make release-check` and the publish targets run first look the entries up without reading
   them, so an entry that asks before every read prompts only when the publish reads it. An empty entry still stops the
   publish before Gradle runs.
+- The Codecov upload authenticates with a short-lived GitHub OIDC token instead of the `CODECOV_TOKEN` secret, and only
+  the `codecov` job holds the `id-token: write` permission that needs. A pull request from a fork uploads tokenless.
 - Every Gradle run that publishes passes `-PpublishedTargetsOnly`, which makes the multiplatform modules declare only
   the targets in the root build script's `publishedKmpTargets`. The Test workflow's local publish and `make smoke-test`
   publish the same set, and the smoke test compiles for jvm and js. `make release-check` also checks that no `-js`
