@@ -593,6 +593,11 @@ types are typealiases to the Java ones, so there is nothing to gain from the Jav
   Filters on the Ktor admin server come from `ServletFilters.kt`, which wraps each servlet, not from
   ktor-server-utils. The Jetty servers start through `startOrStop()`, because Jetty doesn't stop what it started when
   `Server.start()` fails.
+- Guava's `awaitTerminated()`, which `stopSync()` and `close()` wait on, returns as soon as a service is TERMINATED,
+  and its thread calls the listeners only after that, so the service's "Terminated" line can come after the call
+  returns. `GenericServiceTests`' `capturingServiceLogs` records every service in the package, and the lifecycle tests
+  check its exact lines, so a test that stops a service just before them uses `whileRunning` or
+  `stopAndAwaitListeners()` (`ServiceTestSupport.kt`), which return once the listeners have run.
 - ktor-server-utils' `HerokuHttpsRedirect` specs share `helloApp`, `rawRedirect` and `location` from
   `HerokuHttpsRedirectTestSupport.kt`. `ktor-server-forwarded-header` is a test-only dependency, there to test how
   `XForwardedHeaders`/`ForwardedHeaders` change the request host.

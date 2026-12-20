@@ -16,6 +16,8 @@
 
 package com.pambrose.common.service
 
+import com.google.common.util.concurrent.MoreExecutors.directExecutor
+import com.google.common.util.concurrent.Service
 import com.pambrose.common.concurrent.GenericIdleService
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import jakarta.servlet.Filter
@@ -29,6 +31,10 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit.NANOSECONDS
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The host test servers bind to when a test sends them requests.
@@ -89,12 +95,41 @@ internal fun shouldBeReleased(
   ServerSocket().use { it.bind(InetSocketAddress(host?.let(InetAddress::getByName), port)) }
 }
 
-/** Starts the service, runs [block], and stops the service even when [block] fails. */
+/**
+ * Starts the service, runs [block], and stops the service even when [block] fails, returning once the service's
+ * listeners have seen it stop (see [stopAndAwaitListeners]).
+ */
 internal inline fun GenericIdleService.whileRunning(block: () -> Unit) {
   startSync()
   try {
     block()
   } finally {
-    stopSync()
+    stopAndAwaitListeners()
+  }
+}
+
+/**
+ * Stops the service and returns once its listeners have seen it terminate, so it has logged its "Terminated" line.
+ *
+ * Guava's `awaitTerminated()`, which `stopSync()` and `close()` wait on, returns as soon as the state is TERMINATED,
+ * and the service's thread calls the listeners only after that. Without this, a test that captures the package's log
+ * lines can get the line of a service that an earlier test stopped, or miss its own service's.
+ */
+internal fun Service.stopAndAwaitListeners(timeout: Duration = 30.seconds) {
+  val terminated = CountDownLatch(1)
+  // Guava calls a service's listeners in the order they were added, and every service adds its logging listener when
+  // it is built, so this one runs after that one.
+  addListener(
+    object : Service.Listener() {
+      override fun terminated(from: Service.State) = terminated.countDown()
+    },
+    directExecutor(),
+  )
+  // A listener added after the service has stopped is never called.
+  val alreadyStopped = state() == Service.State.TERMINATED || state() == Service.State.FAILED
+  stopAsync()
+  awaitTerminated(timeout.inWholeNanoseconds, NANOSECONDS)
+  check(alreadyStopped || terminated.await(timeout.inWholeNanoseconds, NANOSECONDS)) {
+    "$this terminated, but its listeners did not run within $timeout"
   }
 }
