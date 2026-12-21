@@ -17,14 +17,14 @@ freemarker = "2.3.35"
 # The root build script's toolConstraints raise the Swift export worker's, detekt's and ktlint's to it: Kotlin 2.5.0's
 # swift-export-embeddable and Analysis API bring 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx). Drop it once
 # Kotlin's own is 1.67.0 or later.
-opentelemetry = "1.68.0"
+opentelemetry = "1.69.0"
 # The root build script's toolSubstitutions put it in place of the org.lz4:lz4-java 1.7.1 that Kotlin 2.5.0's Analysis
 # API, which detekt 2.0.0-alpha.8 and ktlint 2.0.0 run on, brings to each module's detekt and ktlint configurations
 # (GHSA-cmp6-m4wj-q63q and seven more). org.lz4 has no fixed release: its last, 1.8.1, only relocates to at.yawk.lz4, whose 1.11.4 fixes them all. The
 # same API brings Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94), raised to the catalog's guava, and OpenTelemetry 1.41.0 (see
 # opentelemetry above). Drop the lz4 and Guava raises once the Analysis API brings at.yawk.lz4 1.11.4 and Guava 33.7.2
 # or later.
-lz4 = "1.15.0"
+lz4 = "1.16.0"
 
 # Kotlin & kotlinx
 # Governs the kotlin-scripting-* artifacts, kotlin-reflect and, through the Kotlin plugin ids, the compiler: no other
