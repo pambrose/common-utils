@@ -54,8 +54,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pages: write
-      id-token: write
+      pages: write # the Pages deployment
+      id-token: write # deploy-pages' OIDC token, which proves to Pages that the deployment comes from this workflow
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
