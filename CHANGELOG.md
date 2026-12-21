@@ -2,6 +2,20 @@
 
 All notable changes to Common Utils are documented in this file.
 
+## [Unreleased]
+
+### Build & tooling
+
+- The Test workflow's local publish step decides whether to skip Dokka from the runner's `GITHUB_EVENT_NAME`, not
+  from a `${{ }}` expression in its script, which zizmor's `template-injection` audit flagged at its auditor persona.
+  The write permissions of the Cleanup and KDocs workflows carry comments saying what each is for.
+
+### Dependency changes
+
+- Build only: OpenTelemetry 1.68.0 → 1.69.0 and `at.yawk.lz4:lz4-java` 1.15.0 → 1.16.0, the versions the root build
+  script gives detekt, ktlint and the Swift export worker.
+- `gradle/actions/setup-gradle` and `gradle/actions/dependency-submission` 6.4.1 → 6.5.0 (CI)
+
 ## [6.1.0] - 2026-12-20
 
 This minor release stops publishing the multiplatform modules' wasmJs and Native artifacts and updates libraries that

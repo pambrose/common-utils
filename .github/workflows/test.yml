@@ -69,11 +69,13 @@ jobs:
       # ones. No signing key is configured, so nothing is signed.
       # Rendering the javadoc jars' Dokka HTML takes over a minute, so pull requests skip it and publish empty javadoc
       # jars: the KDocs workflow already runs Dokka over every module for each pull request, and pushes to develop
-      # and master build the javadoc jars in full.
+      # and master build the javadoc jars in full. The runner's GITHUB_EVENT_NAME decides it, rather than a ${{ }}
+      # expression in the script, which zizmor's template-injection audit flags whatever it expands to.
       - name: Publish to the local Maven repository
-        run: >-
-          ./gradlew publishToMavenLocal -PpublishedTargetsOnly
-          ${{ github.event_name == 'pull_request' && '-x dokkaGeneratePublicationHtml' || '' }}
+        run: |
+          skip_dokka=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then skip_dokka=(-x dokkaGeneratePublicationHtml); fi
+          ./gradlew publishToMavenLocal -PpublishedTargetsOnly "${skip_dokka[@]}"
 
       # A separate consumer build (smoke-test/) resolves what the step above published, through the BOM and the Gradle
       # module metadata, compiles against it for jvm and js, and loads a class from every JVM module.

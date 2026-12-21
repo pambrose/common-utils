@@ -23,9 +23,9 @@ jobs:
   prune-runs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Deleting a workflow run needs actions: write; nothing else is touched, so there is no checkout.
+    # Nothing but workflow runs is touched, so there is no checkout.
     permissions:
-      actions: write
+      actions: write # deleting a workflow run
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
