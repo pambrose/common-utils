@@ -4,6 +4,17 @@ All notable changes to Common Utils are documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- email-utils and service-utils raise the Jackson their consumers get at runtime from 2.22.4 to 2.23.1
+  (`jackson-annotations` 2.22 → 2.23). 2.22.4 is affected by four medium severity advisories: in `jackson-core`,
+  CVE-2026-142547 (hash collisions between long property names read from bytes), and in `jackson-databind`,
+  CVE-2026-142546 (nested polymorphic values buffered again at every level), CVE-2026-142548 (default typing ignores
+  `BLOCK_UNSAFE_POLYMORPHIC_BASE_TYPES`) and CVE-2026-150521 (polymorphic deduction accepts a class name from the
+  input). Jackson closed the 2.22 line when 2.23.0 came out, so 2.22.4 gets no fix. Resend and Dropwizard Metrics use
+  none of the affected features, so this matters to a consumer that parses JSON with the Jackson it inherits. No
+  public API changes.
+
 ### Build & tooling
 
 - The Test workflow's local publish step decides whether to skip Dokka from the runner's `GITHUB_EVENT_NAME`, not
@@ -12,6 +23,10 @@ All notable changes to Common Utils are documented in this file.
 
 ### Dependency changes
 
+- `resend-java` 4.35.0 → 4.36.0, which email-utils exports as `api`: security checks can be listed, read and rechecked,
+  and automations accept a `topic_update` step
+  ([v4.36.0](https://github.com/resend/resend-java/releases/tag/v4.36.0)). Its dependencies are unchanged, so it still
+  brings Jackson 2.21.6 and JSON-java 20250517, which email-utils raises.
 - Build only: OpenTelemetry 1.68.0 → 1.69.0 and `at.yawk.lz4:lz4-java` 1.15.0 → 1.16.0, the versions the root build
   script gives detekt, ktlint and the Swift export worker.
 - `gradle/actions/setup-gradle` and `gradle/actions/dependency-submission` 6.4.1 → 6.5.0 (CI)
