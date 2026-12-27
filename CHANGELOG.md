@@ -27,6 +27,10 @@ All notable changes to Common Utils are documented in this file.
   and automations accept a `topic_update` step
   ([v4.36.0](https://github.com/resend/resend-java/releases/tag/v4.36.0)). Its dependencies are unchanged, so it still
   brings Jackson 2.21.6 and JSON-java 20250517, which email-utils raises.
+- Build only: the root build script raises the Jackson that Dokka 2.3.1 brings, on the build classpath and on Dokka's
+  own generator and HTML publication classpaths, from 2.22.4 to the catalog's 2.23.1 (see Security). The root project
+  applies Gradle's `jvm-ecosystem` plugin, so that every Jackson module there moves together. None of it reaches a
+  published module.
 - Build only: OpenTelemetry 1.68.0 → 1.69.0 and `at.yawk.lz4:lz4-java` 1.15.0 → 1.16.0, the versions the root build
   script gives detekt, ktlint and the Swift export worker.
 - `gradle/actions/setup-gradle` and `gradle/actions/dependency-submission` 6.4.1 → 6.5.0 (CI)

@@ -370,14 +370,18 @@ dependency of a build plugin or tool raises an alert like a published one. Where
 tool still brings one, the root build script raises it to a catalog version, and each raise names the advisory and
 when to drop it:
 - The `buildscript` block constrains the build classpath: FreeMarker (Kover 0.9.11's HTML reporter brings 2.3.32,
-  GHSA-27j2-h3m2-8237, critical).
+  GHSA-27j2-h3m2-8237, critical) and Jackson's `jackson-core` and `jackson-databind` (Dokka 2.3.1's plugin brings
+  2.22.4, whose four CVEs are fixed only in 2.23.1). Jackson's module metadata aligns its other modules to those two
+  through `jackson-bom`, which is published only as a POM. Gradle reads such a BOM as a platform just in a project
+  with the `jvm-ecosystem` plugin, so the root project, which has no Kotlin or Java plugin, applies that one itself;
+  without it, the root's Dokka classpaths would mix two Jackson versions.
 - `toolConstraints`, applied to the root and every module by `raiseToolDependencies()`, constrains the declarable
   configuration that a tool's worker-classpath resolver extends: the KMP modules' `swiftExportClasspath` (Kotlin
   2.5.0's Swift export worker, which no module runs, brings OpenTelemetry 1.41.0) and every module's `detekt` and
   `ktlint` (detekt 2.0.0-alpha.8 and kotlinter 6.0.0's ktlint 2.0.0 run on Kotlin 2.5.0's Analysis API, which brings
-  Guava 33.3.1-jre and OpenTelemetry 1.41.0 too). A new entry needs a key that the tool's plugin creates as a declarable configuration;
-  `:<module>:resolvableConfigurations` shows what a resolver extends. Dokka's `dokkaHtmlGeneratorRuntime` and `dokkaHtmlPublicationPlugin` were entries, with the build
-  classpath's Jackson, until Dokka 2.3.1 brought Jackson 2.22.4 itself.
+  Guava 33.3.1-jre and OpenTelemetry 1.41.0 too), and Dokka's `dokkaHtmlGeneratorRuntime` and
+  `dokkaHtmlPublicationPlugin` (Jackson again). A new entry needs a key that the tool's plugin creates as a
+  declarable configuration; `:<module>:resolvableConfigurations` shows what a resolver extends.
 - `toolSubstitutions`, applied the same way, replaces a module that has no fixed release under its own coordinates
   with a catalog library: the Analysis API's `org.lz4:lz4-java` 1.7.1 becomes `at.yawk.lz4:lz4-java`, where the
   project moved (org.lz4's last release, 1.8.1, only relocates there). A constraint can't do it, since no org.lz4
@@ -463,7 +467,8 @@ the nearer. Maven does not align Jackson's modules the way Gradle does from Jack
 lists every Jackson module Resend uses; check that list when Resend changes. Once Resend and Metrics bring a Jackson
 that no advisory affects, the declarations can go. email-utils raises Resend's JSON-java (`org.json:json` 20250517,
 GHSA-ghc9-756g-vrcv) to the catalog's `orgJson` the same way. A build-only tool's vulnerable dependencies are raised
-separately; see the Dependencies workflow notes.
+separately, Dokka's Jackson to the same catalog version, so rerun `./gradlew :dokkaGenerate` on a Jackson bump; see the
+Dependencies workflow notes.
 
 ### Experimental Kotlin Features
 
