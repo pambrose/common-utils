@@ -47,17 +47,25 @@ import org.jmailen.gradle.kotlinter.tasks.ConfigurableKtLintTask
 
 // Build-classpath dependencies with advisories, raised until the plugins that bring them do. None reaches a published
 // module, but the Dependencies workflow reports the build classpath, so the alerts, and dependency review, would see
-// them. Kover 0.9.11's HTML reporter brings FreeMarker 2.3.32 (GHSA-27j2-h3m2-8237, critical, fixed in 2.3.35).
-// raiseToolDependencies() does the same for the tools' own worker classpaths.
+// them. Kover 0.9.11's HTML reporter brings FreeMarker 2.3.32 (GHSA-27j2-h3m2-8237, critical, fixed in 2.3.35), and
+// Dokka 2.3.1's Gradle plugin Jackson 2.22.4 (CVE-2026-142547 in jackson-core; CVE-2026-142546, CVE-2026-142548 and
+// CVE-2026-150521 in jackson-databind; fixed in 2.23.1). Jackson's module metadata aligns its other modules to the
+// raised core and databind. raiseToolDependencies() does the same for the tools' own worker classpaths.
 buildscript {
     dependencies {
         constraints {
             classpath(libs.freemarker)
+            classpath(libs.jackson.core)
+            classpath(libs.jackson.databind)
         }
     }
 }
 
 plugins {
+    // Gradle reads a BOM published only as a POM, as Jackson's is, as a platform just where this plugin is applied. The
+    // modules get it from their Kotlin or Java plugin; without it here, the root's Dokka classpaths would leave
+    // jackson-dataformat-xml and jackson-module-kotlin behind the raised core and databind (see toolConstraints).
+    `jvm-ecosystem`
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.serialization) apply false
@@ -88,13 +96,16 @@ val detektConfigDir = "config/detekt"
 
 // Build-only tool classpaths that bring dependencies with advisories, and the catalog versions raiseToolDependencies()
 // constrains them to (read here because a subproject has no `libs` accessor). Each key is the declarable configuration
-// that the tool's resolver extends. Kotlin 2.5.0's Swift export worker, which no module runs, brings OpenTelemetry
-// 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx, fixed in 1.67.0); only the KMP modules have it. Kotlin 2.5.0's
-// Analysis API, which detekt 2.0.0-alpha.8 and ktlint 2.0.0 (kotlinter 6.0.0) run on, brings the same OpenTelemetry,
-// and Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94, fixed in 33.7.2), to every module's detekt and ktlint configurations. Drop
-// an entry once the tool's own release brings a fixed version.
+// that the tool's resolver extends. Dokka 2.3.1 runs its generator, and its HTML publication plugins, on the Jackson
+// 2.22.4 described above. Kotlin 2.5.0's Swift export worker, which no module runs, brings OpenTelemetry 1.41.0
+// (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx, fixed in 1.67.0); only the KMP modules have it. Kotlin 2.5.0's Analysis
+// API, which detekt 2.0.0-alpha.8 and ktlint 2.0.0 (kotlinter 6.0.0) run on, brings the same OpenTelemetry, and Guava
+// 33.3.1-jre (GHSA-xxph-c9ww-hj94, fixed in 33.7.2), to every module's detekt and ktlint configurations. Drop an entry
+// once the tool's own release brings a fixed version.
 val toolConstraints = mapOf(
     "detekt" to listOf(libs.guava, libs.opentelemetry.api),
+    "dokkaHtmlGeneratorRuntime" to listOf(libs.jackson.core, libs.jackson.databind),
+    "dokkaHtmlPublicationPlugin" to listOf(libs.jackson.core, libs.jackson.databind),
     "ktlint" to listOf(libs.guava, libs.opentelemetry.api),
     "swiftExportClasspath" to listOf(libs.opentelemetry.api),
 )
