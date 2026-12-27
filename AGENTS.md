@@ -371,10 +371,11 @@ tool still brings one, the root build script raises it to a catalog version, and
 when to drop it:
 - The `buildscript` block constrains the build classpath: FreeMarker (Kover 0.9.11's HTML reporter brings 2.3.32,
   GHSA-27j2-h3m2-8237, critical) and Jackson's `jackson-core` and `jackson-databind` (Dokka 2.3.1's plugin brings
-  2.22.4, whose four CVEs are fixed only in 2.23.1). Jackson's module metadata aligns its other modules to those two
-  through `jackson-bom`, which is published only as a POM. Gradle reads such a BOM as a platform just in a project
-  with the `jvm-ecosystem` plugin, so the root project, which has no Kotlin or Java plugin, applies that one itself;
-  without it, the root's Dokka classpaths would mix two Jackson versions.
+  2.22.4, the last of its line, whose four CVEs are fixed in 2.23.1 and, on the 2.21 line, in 2.21.10). Jackson's
+  module metadata aligns its other modules to those two through `jackson-bom`, which is published only as a POM.
+  Gradle reads such a BOM as a platform just in a project with the `jvm-ecosystem` plugin, so the root project, which
+  has no Kotlin or Java plugin, applies that one itself; without it, the root's Dokka classpaths would mix two Jackson
+  versions.
 - `toolConstraints`, applied to the root and every module by `raiseToolDependencies()`, constrains the declarable
   configuration that a tool's worker-classpath resolver extends: the KMP modules' `swiftExportClasspath` (Kotlin
   2.5.0's Swift export worker, which no module runs, brings OpenTelemetry 1.41.0) and every module's `detekt` and
@@ -393,10 +394,13 @@ buildEnvironment` and `:<module>:dependencies` show where it comes from (run eac
 `org.gradle.parallel` the combined report interleaves). The review also names only some of the vulnerable versions
 it finds on a run, and a different set each time, so check a whole graph against GitHub's advisory database
 (`gh api -X GET /advisories -f ecosystem=maven -f affects=<group:artifact@version,...>`, which takes many packages
-per call) rather than fixing what one run shows. On the first pull request after the workflow arrived, master had no
-snapshot, so the review counted every resolved package as added and waited out its 5-minute
-`retry-on-snapshot-warnings-timeout`; once a branch's pushes submit, a pull request into it is compared against its
-base's snapshot. `make release-check` compares `master`'s snapshot with the release commit's the same way.
+per call) rather than fixing what one run shows. That database can lack an advisory that a project has published only
+in its own repository: on 2026-12-26 it had none of the four that Jackson published for 2.22.4 on 2026-12-14. So for
+Jackson, also read `gh api repos/FasterXML/jackson-core/security-advisories` and the same for `jackson-databind`. On
+the first pull request after the workflow arrived, master had no snapshot, so the review counted every resolved
+package as added and waited out its 5-minute `retry-on-snapshot-warnings-timeout`; once a branch's pushes submit, a
+pull request into it is compared against its base's snapshot. `make release-check` compares `master`'s snapshot with
+the release commit's the same way.
 
 `weekly.yml` runs on Mondays at 06:53 UTC and by hand. `newer-jdk` runs the JVM tests on JDK 21 and 25 through
 `-PtestJdk` (setup-java installs the JDK alongside 17, and setup-gradle makes it visible to Gradle's toolchain
@@ -465,10 +469,10 @@ it at `jackson`'s minor) raises them. They are direct dependencies rather than a
 imported in a published POM does not reach a Maven 3 consumer's transitive dependencies, while a direct one wins as
 the nearer. Maven does not align Jackson's modules the way Gradle does from Jackson's module metadata, so email-utils
 lists every Jackson module Resend uses; check that list when Resend changes. Once Resend and Metrics bring a Jackson
-that no advisory affects, the declarations can go. email-utils raises Resend's JSON-java (`org.json:json` 20250517,
-GHSA-ghc9-756g-vrcv) to the catalog's `orgJson` the same way. A build-only tool's vulnerable dependencies are raised
-separately, Dokka's Jackson to the same catalog version, so rerun `./gradlew :dokkaGenerate` on a Jackson bump; see the
-Dependencies workflow notes.
+that no advisory affects, Jackson's own repository advisories included, the declarations can go. email-utils raises
+Resend's JSON-java (`org.json:json` 20250517, GHSA-ghc9-756g-vrcv) to the catalog's `orgJson` the same way. A
+build-only tool's vulnerable dependencies are raised separately, Dokka's Jackson to the same catalog version, so rerun
+`./gradlew :dokkaGenerate` on a Jackson bump; see the Dependencies workflow notes.
 
 ### Experimental Kotlin Features
 

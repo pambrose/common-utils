@@ -76,9 +76,9 @@ resend = "4.36.0"
 # No module uses Jackson itself. Resend brings 2.21.6 (email-utils) and Dropwizard Metrics 2.12.7 (service-utils), both
 # with jackson-core and jackson-databind advisories, so those two modules declare both artifacts at this version. The
 # root build script raises the 2.22.4 that Dokka 2.3.1 runs on to it too.
-# It is on the 2.23 line because 2.22 closed at 2.22.4, which has advisories fixed only in 2.23.1. Dependabot ignores
-# Jackson's minor and major updates (see dependabot.yml), so move to a newer line by hand, as when a fix exists only
-# there.
+# It is on the 2.23 line because 2.22 closed at 2.22.4, whose advisories are fixed in 2.23.1 (and, on the 2.21 line that
+# Resend uses, in 2.21.10). Dependabot ignores Jackson's minor and major updates (see dependabot.yml), so move to a
+# newer line by hand, as when a fix exists only there.
 jackson = "2.23.1"
 # jackson-annotations has carried only the minor version since 2.20; keep it at jackson's minor.
 jacksonAnnotations = "2.23"
