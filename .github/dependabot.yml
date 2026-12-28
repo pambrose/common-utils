@@ -49,6 +49,12 @@ updates:
         update-types:
           - "version-update:semver-minor"
           - "version-update:semver-major"
+      # kotlinx-datetime is held at 0.8.x, because consumers inherit it and 0.9 breaks libraries built against 0.6.x
+      # (see the catalog's note on it). Patches on the 0.8 line still get a PR; move to a newer line by hand.
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-datetime"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
     # Version updates wait until a release is a week old, so a compromised or broken release has time to be caught and
     # pulled before a PR proposes it (zizmor's dependabot-cooldown audit asks for at least 7 days). Security updates
     # are not delayed.

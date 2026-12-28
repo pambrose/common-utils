@@ -33,6 +33,11 @@ lz4 = "1.16.0"
 # publish a POM pairing its stdlib with an older reflect.
 kotlin = "2.5.0"
 coroutines = "1.11.0"
+# Held at 0.8.x. core-utils exports it as `api`, and 0.9's compat artifact drops functions that libraries built against
+# 0.6.x still call: exposed-kotlin-datetime 0.61.0 calls three that 0.9.1 lacks (LocalDateTime.toInstant is one), which
+# fails with NoSuchMethodError. Exposed 1.6.2 is not affected. 0.9 also deprecates TimeZone functions that DateUtils
+# uses. Dependabot ignores its minor and major updates (see dependabot.yml), so move to a newer line by hand; 0.9 also
+# changes both yarn lockfiles.
 datetime = "0.8.0-0.6.x-compat"
 kotlinxHtml = "0.12.0"
 serialization = "1.13.0"
