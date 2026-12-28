@@ -296,20 +296,22 @@ reflect.
 
 Dependabot (`.github/dependabot.yml`) opens weekly version-update PRs for the Gradle ecosystem (catalog
 libraries and plugins, plus the Gradle wrapper) and for GitHub Actions. Kotlin updates get their own group, since
-they move the scripting artifacts, `kotlin-reflect` and the plugin ids together. Two `ignore` rules:
+they move the scripting artifacts, `kotlin-reflect` and the plugin ids together. Three `ignore` rules:
 `io.netty:netty-tcnative-boringssl-static` gets no automatic PR at all, because it tracks the version grpc-java
 pins for the grpc release in use (see the tcnative note below; bump it by hand alongside grpc, and note the rule
 suppresses security-update PRs too, though alerts still fire). Jackson (`com.fasterxml.jackson.core` and
 `.datatype`) gets patch updates only, since it is declared just to raise the versions Resend and Dropwizard Metrics
-bring (see the Jackson note below); a new Jackson line, for a fix that exists only there, is a hand bump. The `kotlinx-datetime` `-0.6.x-compat` suffix needs no ignore rule —
-Dependabot only proposes candidates carrying the same suffix. Nothing in this repo needs the compat line
-(exposed-utils uses `exposed-jodatime`, and core-utils' API uses `kotlin.time.Instant`), but core-utils exports
-kotlinx-datetime as `api`, so consumers inherit it: keep the compat artifacts so a consumer that also uses a
-library linked against the deprecated `kotlinx.datetime.Instant` (such as `exposed-kotlin-datetime`) keeps
-working. Dependabot updates the wrapper files but not the catalog's `gradle-wrapper` entry that
-`make upgrade-wrapper` reads, so that entry goes stale after a Dependabot wrapper bump. Both ecosystems set a
-7-day `cooldown`, so a version update is proposed only once its release is a week old; security updates are not
-delayed. Keep it at 7 or more: zizmor's `dependabot-cooldown` audit fails CI below that.
+bring (see the Jackson note below); a new Jackson line, for a fix that exists only there, is a hand bump.
+`org.jetbrains.kotlinx:kotlinx-datetime` gets patch updates only too, which holds it at 0.8.x. Nothing in this repo
+needs its `-0.6.x-compat` line (exposed-utils uses `exposed-jodatime`, and core-utils' API uses `kotlin.time.Instant`),
+but core-utils exports kotlinx-datetime as `api`, so consumers inherit it: keep the compat artifacts so a consumer that
+also uses a library linked against the deprecated `kotlinx.datetime.Instant` (such as `exposed-kotlin-datetime` 0.61.0)
+keeps working. 0.9's compat artifacts no longer do that: 0.9.1 lacks three functions that library calls. The suffix
+itself needs no ignore rule, since Dependabot only proposes candidates carrying the same one. Dependabot updates the
+wrapper files but not the catalog's `gradle-wrapper` entry that `make upgrade-wrapper` reads, so that entry goes stale
+after a Dependabot wrapper bump. Both ecosystems set a 7-day `cooldown`, so a version update is proposed only once its
+release is a week old; security updates are not delayed. Keep it at 7 or more: zizmor's `dependabot-cooldown` audit
+fails CI below that.
 
 `gradle-wrapper.properties` carries a `distributionSha256Sum`, so the wrapper verifies every distribution it
 downloads; `make upgrade-wrapper` fetches the new release's published checksum and passes it to both wrapper runs,
