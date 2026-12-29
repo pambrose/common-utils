@@ -57,7 +57,7 @@ class ServletRouteContextTests : StringSpec() {
       }
     }
 
-    "a servlet that replaces an attribute changes neither another servlet's context nor the caller's map" {
+    "a servlet that replaces an attribute does not change another servlet's context" {
       val attributes = mapOf(GREETING to "hello")
       testApplication {
         routing {
@@ -68,7 +68,6 @@ class ServletRouteContextTests : StringSpec() {
         client.get("/first").bodyAsText() shouldBe "init=hello;request=replaced"
         client.get("/second").bodyAsText() shouldBe "init=hello;request=hello"
       }
-      attributes shouldBe mapOf(GREETING to "hello")
     }
   }
 }

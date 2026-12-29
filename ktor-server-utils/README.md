@@ -20,8 +20,8 @@ Each helper exists on both `ApplicationCall` and `RoutingContext`, so it works w
 
 ### Servlet Bridge
 
-- **`Route.servlet(path, servlet)`**: mounts a Jakarta `HttpServlet` inside a Ktor route, with an overload that takes
-  the attributes of its `ServletContext`
+- **`Route.servlet(path, servlet)`**: mounts a Jakarta `HttpServlet` inside a Ktor route, optionally with attributes for
+  its `ServletContext`
 
 ## Usage Examples
 
@@ -158,9 +158,9 @@ The servlet's `destroy()` is called when the application stops.
   servlets that do their setup in `init(ServletConfig)` rather than the no-arg `init()` work. Its
   `ServletContext` supports attributes and logging and reports no init parameters, resources or dispatchers;
   container features such as dynamic registration and sessions throw `UnsupportedOperationException`.
-- **Context attributes:** each mounted servlet has a `ServletContext` of its own. The overload with
-  `contextAttributes` sets attributes in it before the servlet is initialized, for servlets that take their
-  configuration that way, as Dropwizard's `MetricsServlet()` does.
+- **Context attributes:** each mounted servlet has a `ServletContext` of its own. `contextAttributes` are set in it
+  before the servlet is initialized, for servlets that take their configuration that way, as Dropwizard's
+  `MetricsServlet()` does.
 - **Supported:** `sendError` and `sendRedirect`, so an unsupported HTTP method gets `405` from `HttpServlet`'s
   defaults. Also request attributes, and `getPathInfo()`, which is always `null`.
 - **Committed responses:** as Servlet 6.1 defines, `flushBuffer`, `sendError` and `sendRedirect` commit the
@@ -237,8 +237,7 @@ dependencies {
 
 ### Servlet Bridge
 
-- `fun Route.servlet(path: String, servlet: HttpServlet)`
-- `fun Route.servlet(path: String, servlet: HttpServlet, contextAttributes: Map<String, Any>)`
+- `fun Route.servlet(path: String, servlet: HttpServlet, contextAttributes: Map<String, Any> = emptyMap())`
 
 ## Dependencies
 

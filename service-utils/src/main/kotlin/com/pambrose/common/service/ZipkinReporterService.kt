@@ -73,6 +73,7 @@ class ZipkinReporterService internal constructor(
   // The reporter starts its flusher thread with the first span, but close() waits for that thread to finish whether or
   // not it ever started: a service that reported nothing would spend the whole close timeout there, and log that it
   // timed out waiting for spans. Until a span arrives the reporter holds nothing to close, so shutDown() skips it.
+  // Drop this once close() returns at once for a reporter that never started, which zipkin-reporter 3.5.3's doesn't.
   private val reporting = AtomicReference(Reporting.IDLE)
 
   // Only the redacted form is kept; the sender has the full URL.
@@ -114,7 +115,7 @@ class ZipkinReporterService internal constructor(
   // Passes a span to the reporter, unless the service stopped before the first one: the reporter is then still open,
   // and would start its thread for a sender that is closed. One that reported before it stopped drops spans itself.
   private fun report(span: Span) {
-    if (reporting.compareAndSet(Reporting.IDLE, Reporting.ACTIVE) || reporting.load() == Reporting.ACTIVE)
+    if (reporting.compareAndExchange(Reporting.IDLE, Reporting.ACTIVE) != Reporting.STOPPED)
       reporter.report(span)
   }
 

@@ -25,7 +25,7 @@ All notable changes to Common Utils are documented in this file.
 
 ### Added
 
-- ktor-server-utils' `Route.servlet` has an overload that takes `contextAttributes`, which it sets in the servlet's
+- ktor-server-utils' `Route.servlet` takes optional `contextAttributes`, which it sets in the servlet's
   `ServletContext` before initializing it. A servlet that reads its configuration there, such as Dropwizard's
   `MetricsServlet()`, needed a wrapper to get it.
 
@@ -54,11 +54,13 @@ All notable changes to Common Utils are documented in this file.
 - `make smoke-test`, and the Test workflow's smoke test, run each module on its own, once on the classpath Gradle gives
   its consumers and once on the one Maven gives them, and fail when the two give a library a module declares different
   versions. Maven itself resolves the POMs, a release that the build downloads, so none needs installing. They used to
-  load one class from each module with all of them on one classpath, which passed without the missing SLF4J above.
-- CI runs on `develop` save the Gradle caches, which pull requests into it then start from. Only `master` saved them, so
-  a pull request's build reused less with every change merged since the last release: just after 6.1.0 the build step
-  took 2 to 5 minutes, and a week later 7 to 12. Only `develop` saves the Kotlin/Native toolchains now, since copies that
-  served a single pull request had filled the 10 GB that GitHub keeps.
+  load one class from each module with all of them on one classpath, which passed without the missing SLF4J above. A
+  module that brings kotlin-logging without SLF4J 2.x now fails.
+- CI saves its caches from `develop`, for the pull requests into it, and from nowhere else. Only `master` saved the
+  Gradle ones, so a pull request's build reused less with every change merged since the last release: just after 6.1.0
+  the build step took 2 to 5 minutes, and a week later 7 to 12. A pull request that changed the version catalog saved
+  its own copy of the Kotlin/Native toolchains, which no other run could use, and those had filled the 10 GB that GitHub
+  keeps.
 - `make advisories` checks the shipped dependencies against the security advisories in each project's own GitHub
   repository, which GitHub's advisory database can lack. `make release` runs it after `make release-review`, and the
   Weekly workflow runs it on `master`, so an advisory published since the last release shows up before the next one.

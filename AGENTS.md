@@ -349,15 +349,11 @@ reused them, its Dokka workers ran the runner out of memory and swap, which ends
 received a shutdown signal" or "lost communication with the server" and no error from the build. Pull requests
 skip that Dokka run, so only pushes to `develop` and `master` (and a run started by hand) failed this way.
 
-A run can restore only the caches that its own branch, a pull request's base branch or `master` saved. So the workflows
-that build (`test.yml`, `kdocs.yml`, `dependencies.yml`) save setup-gradle's caches from `develop` as well as `master`,
-through `cache-read-only`, which by default lets only the default branch save. Give a new job that uses setup-gradle the
-same line: a job with no cache of its own on `develop` restores another job's instead. The build cache is among them, so
-a pull request's build takes the results of tasks whose inputs it doesn't change, tests included, from `develop`'s last
-run. GitHub keeps 10 GB of caches for a repository and evicts the least recently used beyond it, so `develop` alone
-saves the Kotlin/Native toolchains and the smoke test's Maven repository (`actions/cache/restore`, then
-`actions/cache/save`), and `weekly.yml` saves nothing, since a cache unused for 7 days is deleted. `gh cache list` shows
-what there is.
+Only runs on `develop` save CI caches; the comment above `test.yml`'s jobs says why. Give a new job that uses
+setup-gradle the same `cache-read-only` line, since the default saves from `master` instead; a job with no cache of its
+own on `develop` restores another job's. The build cache is among them, so a pull request's build takes the results of
+tasks whose inputs it doesn't change, tests included, from `develop`'s last run. Runs on `master`, and pull requests
+into it, start with no cache. `gh cache list` shows what there is.
 
 The Codecov upload has a job of its own, `codecov` in `test.yml`. It authenticates with a GitHub OIDC token
 (`use_oidc: true`), so no Codecov secret is stored. Only that job holds `id-token: write`, so the permission never
@@ -457,7 +453,7 @@ modules, versionless, through the BOM, and compiles for jvm and js (the publishe
   it would for one raised by a Gradle constraint. The code they run is the module's object in
   `smoke-test/src/jvmMain/kotlin/smoke/ModuleSmoke.kt`. It must call something that needs the module's libraries, since
   loading a class doesn't link them: core-utils 6.1.0 passed the old load-a-class check without the SLF4J that its
-  logging needs.
+  logging needs. A module that brings kotlin-logging without SLF4J 2.x fails before its object runs.
 - `resolveWithMaven` runs Maven itself, once for all the modules, because Gradle resolves a version conflict to the
   highest version where Maven takes the nearest declaration. The build downloads the Maven release and the dependency
   plugin that the catalog names (`maven`, `mavenDependencyPlugin`), so nothing needs installing, and ignores the user's
@@ -469,7 +465,7 @@ modules, versionless, through the BOM, and compiles for jvm and js (the publishe
   an object for it.
 - `exclusiveContent` lets only the local repository serve `com.pambrose.common-utils`. Until the version is bumped,
   `gradle.properties` names a release that is on Maven Central, and without the filter a missing local artifact
-  would quietly come from there. Maven has no such filter, so `resolveWithMaven` fails if it downloaded one.
+  would quietly come from there. `resolveWithMaven` gives Maven the same rule as a groupId filter for `central`.
 - Its `settings.gradle.kts` repeats the root's foojay resolver version; bump both together.
 
 CodeScene (project 7520 on codescene.io, whose badge the README shows) reviews every pull request through its
@@ -517,8 +513,8 @@ grpc-stub brings the same way.
 kotlin-logging logs through SLF4J but doesn't declare it, so a module that logs declares `slf4j-api` `runtimeOnly`,
 unless core-utils or guava-utils brings it. Without it, the first logger a consumer's code reaches fails with
 `NoClassDefFoundError`. Don't leave it to another library either: Jedis brings 1.7.36, which finds no 2.x provider and
-so discards every log line. Logback, which every module's tests use, hides both from them; the smoke test doesn't have
-it.
+so discards every log line. Logback, which every module's tests use, hides both from them, so the smoke test, which
+doesn't have it, checks for both.
 
 No module uses Jackson itself, but email-utils and service-utils declare it: Resend brings 2.21.6 and Dropwizard
 Metrics' `metrics-json` 2.12.7, both with `jackson-core` and `jackson-databind` advisories, and consumers get them at

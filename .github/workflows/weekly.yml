@@ -5,8 +5,8 @@ name: Weekly
 # check on master's HEAD, which `make release-check` refuses when it releases that commit, as it would any other. Run it
 # by hand from the Actions tab, on any branch, too.
 #
-# These jobs only read the Gradle caches that other workflows save (see test.yml). GitHub deletes a cache that goes
-# unused for 7 days, so one saved here would be gone, or about to go, by the next run.
+# These jobs save no Gradle caches: only develop's pushes do (see test.yml), and one saved here would have expired, or
+# be about to, by the next run.
 on:
   schedule:
     - cron: '53 6 * * 1'

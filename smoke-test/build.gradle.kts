@@ -104,13 +104,12 @@ fun consumerClasspath(module: String): NamedDomainObjectProvider<ResolvableConfi
  * else from this repository, and writes it to `<module>/classpath.txt` in [projects]. Maven settles a version conflict
  * by the nearest declaration, where Gradle takes the highest version, so only Maven shows what its users get.
  */
-@DisableCachingByDefault(because = "The artifacts in the published repository change without a change of version")
+@UntrackedTask(because = "The artifacts in the published repository change without a change of version")
 abstract class ResolveWithMaven : DefaultTask() {
     @get:Inject
     abstract val execOperations: ExecOperations
 
     @get:InputDirectory
-    @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val maven: DirectoryProperty
 
     /** The dependency plugin that writes the classpaths, as `group:artifact:version`. */
@@ -139,18 +138,9 @@ abstract class ResolveWithMaven : DefaultTask() {
     @get:OutputDirectory
     abstract val projects: DirectoryProperty
 
-    init {
-        outputs.upToDateWhen { false }
-    }
-
     @TaskAction
     fun resolve() {
         writeProjects()
-        // Only the published repository may serve this repository's own artifacts: a version that is on Maven Central
-        // too would otherwise be taken from there when the local copy is missing, and nothing would be tested.
-        val (group, _, version) = bom.get().split(":")
-        val ownDownloads = repository.dir(group.replace('.', '/')).get().asFile
-        ownDownloads.deleteRecursively()
         execOperations.exec {
             environment("JAVA_HOME", javaHome.get().asFile.path)
             commandLine(
@@ -162,14 +152,13 @@ abstract class ResolveWithMaven : DefaultTask() {
                 "--settings=${projects.file("settings.xml").get().asFile}",
                 "-Dmaven.repo.local=${repository.get().asFile}",
                 "-Dmaven.repo.local.tail=${published.get().asFile}",
+                "-Daether.remoteRepositoryFilter.groupId.basedir=${projects.dir("filters").get().asFile}",
+                // Without its filter, a remote repository serves nothing.
+                "-Daether.remoteRepositoryFilter.groupId.noInputOutcome=false",
                 "${dependencyPlugin.get()}:build-classpath",
                 "-Dmdep.includeScope=runtime",
                 "-Dmdep.outputFile=classpath.txt",
             )
-        }
-        check(!ownDownloads.exists()) {
-            "Maven downloaded these $group artifacts, so ${published.get()} has no $version of them: " +
-                ownDownloads.list().orEmpty().sorted().joinToString()
         }
     }
 
@@ -181,6 +170,8 @@ abstract class ResolveWithMaven : DefaultTask() {
         val moduleNames = modules.get().keys.joinToString("") { "<module>$it</module>" }
         val imported = dependency(bom.get(), "<type>pom</type><scope>import</scope>")
         write(directory.resolve("settings.xml"), "<settings/>")
+        // Maven Central serves every group but this repository's own, as in settings.gradle.kts.
+        write(directory.resolve("filters/groupId-central.txt"), "*\n!${bom.get().substringBefore(':')}\n")
         write(
             directory.resolve("pom.xml"),
             project(
@@ -223,36 +214,29 @@ abstract class ResolveWithMaven : DefaultTask() {
 }
 
 /**
- * Fails when Maven gives a consumer of [module] another version of a library in [declared] than Gradle does. A version
- * raised by a Gradle constraint, or a dependency left out of the POM, never reaches a Maven consumer, and running the
- * module may not show it.
+ * Fails when Maven gives a consumer another version of a library in [declared] than Gradle does. A version raised by a
+ * Gradle constraint, or a dependency left out of the POM, never reaches a Maven consumer, and running the module may
+ * not show it.
  */
-@DisableCachingByDefault(because = "It only compares")
 abstract class CompareWithMaven : DefaultTask() {
-    @get:Input
-    abstract val module: Property<String>
-
     /** The version Gradle gives of each library, by its `group:artifact`. */
     @get:Input
     abstract val declared: MapProperty<String, String>
 
     /** What [ResolveWithMaven] wrote for the module. */
     @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
     abstract val classpath: RegularFileProperty
 
     @TaskAction
     fun compare() {
-        // A Maven repository keeps a jar in group/as/directories/artifact/version/.
-        val versionDirectories =
-            classpath.get().asFile.readText().trim().split(File.pathSeparator).map { File(it).parentFile }
+        val jars = classpath.get().asFile.readText()
 
-        // A POM names a KMP library's artifact with a -jvm that Gradle's metadata leaves out.
+        // A Maven repository keeps a jar in group/as/directories/artifact/version/, and a POM names a KMP library's
+        // artifact with a -jvm that Gradle's metadata leaves out.
         fun mavenVersion(library: String): String? {
-            val artifactPath = "/" + library.substringBefore(':').replace('.', '/') + "/" + library.substringAfter(':')
-            return versionDirectories
-                .firstOrNull { it.parentFile.invariantSeparatorsPath.removeSuffix("-jvm").endsWith(artifactPath) }
-                ?.name
+            val (group, artifact) = library.split(":")
+            val directory = Regex.escape("/${group.replace('.', '/')}/$artifact")
+            return Regex("$directory(?:-jvm)?/([^/]+)/").find(jars)?.groupValues?.get(1)
         }
 
         val differences =
@@ -260,7 +244,7 @@ abstract class CompareWithMaven : DefaultTask() {
                 .filter { (library, version) -> mavenVersion(library) != version }
                 .map { (library, version) -> "\n  $library: $version, but ${mavenVersion(library)} from Maven" }
         check(differences.isEmpty()) {
-            "Maven gives ${module.get()}'s users other versions than Gradle does:${differences.joinToString("")}"
+            "Maven gives other versions than Gradle does:${differences.joinToString("")}"
         }
     }
 }
@@ -269,32 +253,28 @@ val smokeClasses = kotlin.jvm().compilations.named("main").map { it.output.allOu
 val launcher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
 // Maven itself comes from Maven Central, so every machine resolves with the release that the catalog names.
-val mavenDistribution = configurations.dependencyScope("mavenDistribution")
-val mavenZip = configurations.resolvable("mavenZip") { extendsFrom(mavenDistribution.get()) }
-
-dependencies {
-    mavenDistribution("${libs.maven.distribution.get()}:bin@zip")
-}
+val mavenZip =
+    configurations.detachedConfiguration(dependencies.create("${libs.maven.distribution.get()}:bin@zip"))
 
 val installMaven =
     tasks.register<Sync>("installMaven") {
-        from(zipTree(mavenZip.flatMap { it.elements }.map { it.single() })) {
-            // Without the zip's apache-maven-<version> directory.
-            eachFile { relativePath = RelativePath(true, *relativePath.segments.drop(1).toTypedArray()) }
-            includeEmptyDirs = false
-        }
+        from(zipTree(mavenZip.elements.map { it.single() }))
         into(layout.buildDirectory.dir("maven"))
     }
 
 val resolveWithMaven =
     tasks.register<ResolveWithMaven>("resolveWithMaven") {
-        maven.set(layout.dir(installMaven.map { it.destinationDir }))
+        maven.fileProvider(installMaven.map { it.destinationDir.resolve("apache-maven-${libs.versions.maven.get()}") })
         dependencyPlugin.set(libs.maven.dependency.plugin.get().toString())
         bom.set("${artifact(bomModule)}:$commonUtilsVersion")
         modules.set(
-            // Maven takes a KMP module by its -jvm artifact.
-            (jvmModules.associateWith { artifact(it) } + kmpModules.associateWith { "${artifact(it)}-jvm" })
-                .mapValues { (module, coordinates) -> listOfNotNull(coordinates, consumerDependencies[module]) },
+            (jvmModules + kmpModules).associateWith { module ->
+                // Maven takes a KMP module by its -jvm artifact.
+                listOfNotNull(
+                    artifact(if (module in kmpModules) "$module-jvm" else module),
+                    consumerDependencies[module],
+                )
+            },
         )
         javaHome.set(launcher.map { it.metadata.installationPath })
         // Where mavenLocal() looks too.
@@ -307,32 +287,34 @@ val resolveWithMaven =
         projects.set(layout.buildDirectory.dir("maven-projects"))
     }
 
+fun JavaExec.runSmokeOf(module: String) {
+    javaLauncher.set(launcher)
+    mainClass.set("smoke.ModuleSmokeKt")
+    args(module)
+    classpath(smokeClasses)
+}
+
 val moduleTasks =
     (jvmModules + kmpModules).flatMap { module ->
         val gradleClasspath = consumerClasspath(module)
         val mavenClasspath = resolveWithMaven.flatMap { it.projects.file("$module/classpath.txt") }
-        val runs =
-            listOf("Gradle", "Maven").map { tool ->
-                tasks.register<JavaExec>("run$tool-$module") {
-                    javaLauncher.set(launcher)
-                    mainClass.set("smoke.ModuleSmokeKt")
-                    args(module)
-                    classpath(smokeClasses)
-                    if (tool == "Gradle") {
-                        classpath(gradleClasspath)
-                    } else {
-                        // Read once Maven has run: the configuration cache would read a classpath set here before that.
-                        inputs.file(mavenClasspath)
-                        doFirst {
-                            val jars = mavenClasspath.get().asFile.readText().trim().split(File.pathSeparator)
-                            (this as JavaExec).classpath(jars)
-                        }
-                    }
+        val gradleRun =
+            tasks.register<JavaExec>("runGradle-$module") {
+                runSmokeOf(module)
+                classpath(gradleClasspath)
+            }
+        val mavenRun =
+            tasks.register<JavaExec>("runMaven-$module") {
+                runSmokeOf(module)
+                // Read once Maven has run: the configuration cache would read a classpath set here before that.
+                inputs.file(mavenClasspath)
+                doFirst {
+                    val jars = mavenClasspath.get().asFile.readText().trim().split(File.pathSeparator)
+                    (this as JavaExec).classpath(jars)
                 }
             }
         val comparison =
             tasks.register<CompareWithMaven>("compareMaven-$module") {
-                this.module.set(module)
                 classpath.set(mavenClasspath)
                 // Each library that this repository's modules declare, constraints included.
                 declared.set(
@@ -347,7 +329,7 @@ val moduleTasks =
                     },
                 )
             }
-        runs + comparison
+        listOf(gradleRun, mavenRun, comparison)
     }
 
 tasks.register("smokeTest") {

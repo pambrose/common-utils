@@ -110,10 +110,8 @@ class ZipkinReporterServiceTests : StringSpec() {
     // The reporter starts its flusher thread with the first span, but its close() waits for that thread either way.
     "a service that never reported a span stops without waiting for one to be sent" {
       reporterLog {
-        ZipkinReporterService("http://localhost:9411/api/v2/spans", "idle", recordingSender([])).apply {
-          startSync()
-          newTracing().close()
-          stopSync()
+        ZipkinReporterService("http://localhost:9411/api/v2/spans", "idle", recordingSender([])).run {
+          whileRunning { newTracing().close() }
         }
       }.shouldBeEmpty()
     }

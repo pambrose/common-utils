@@ -27,11 +27,11 @@ concurrency:
 # Third-party actions are pinned to a commit SHA, with the release in a trailing comment; Dependabot updates both.
 # Every job has a timeout, so a hung test cannot hold a runner for the 6-hour default.
 #
-# A run can restore only the caches that its own branch, a pull request's base branch or master saved. So develop saves
-# the Gradle caches too (setup-gradle's default is master alone): with only the last release's, more of each pull
-# request's build ran from scratch with every change merged since. GitHub keeps 10 GB of caches for a repository and
-# evicts the least recently used beyond it, so the larger ones that change less, the Kotlin/Native toolchains and the
-# smoke test's Maven repository, are saved by develop alone. A pull request's own copy would help no other run.
+# Only develop saves caches. A run can restore those of its own branch, a pull request's base branch or master, so
+# develop's serve every pull request into it, where one's own would serve no other run. GitHub keeps 10 GB of them for
+# a repository, evicts the least recently used beyond it, and deletes one that goes unused for 7 days. master's, the
+# only ones setup-gradle saves by default, would mostly expire unused, so its few runs, the weekly ones included, build
+# from scratch.
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -50,10 +50,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
 
-      # `build` compiles linuxX64 (and links its tests), which downloads the Kotlin/Native toolchain, and the smoke
-      # test's Maven downloads every library the modules bring. The catalog names the versions of both.
+      # `build` compiles linuxX64 (and links its tests), which downloads the Kotlin/Native toolchain. The smoke test's
+      # Maven repository is here to spare Maven Central, which limits request rates, rather than to save time. The
+      # catalog names the versions of both.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: downloads
         with:
@@ -186,7 +187,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
 
       # setup-gradle caches ~/.gradle but not the Kotlin/Native toolchain. The catalog pins the Kotlin plugin, so its
       # hash is a good cache key.
@@ -235,26 +236,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
 
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: konan
-        with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
-          # A catalog bump that leaves Kotlin alone still restores the toolchain; Gradle downloads what is missing.
-          restore-keys: konan-${{ runner.os }}-
-
+      # No cache of ~/.konan: on Windows, restoring one takes as long as downloading the toolchain again.
       - name: Run mingwX64 tests
         shell: bash
         run: ./gradlew mingwX64Test
-
-      - name: Save the Kotlin/Native toolchain
-        if: github.ref == 'refs/heads/develop' && steps.konan.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.konan
-          key: ${{ steps.konan.outputs.cache-primary-key }}
 
       - name: Upload reports
         if: failure()
