@@ -87,11 +87,18 @@ fun main(args: Array<String>) {
       "zipkin-utils" -> ZipkinUtilsSmoke
       else -> error("No smoke test for $module: add one to ModuleSmoke.kt")
     }
+  // SLF4JServiceProvider is new in SLF4J 2. An older one finds no current logging provider and discards every line.
+  check(!isPresent("io.github.oshai.kotlinlogging.KotlinLogging") || isPresent("org.slf4j.spi.SLF4JServiceProvider")) {
+    "$module brings kotlin-logging without SLF4J 2, so its users lose what it logs"
+  }
   smoke.run()
   println("$module works")
   // Some libraries leave non-daemon threads behind.
   exitProcess(0)
 }
+
+private fun isPresent(className: String) =
+  runCatching { Class.forName(className, false, ModuleSmoke::class.java.classLoader) }.isSuccess
 
 private interface ModuleSmoke {
   fun run()

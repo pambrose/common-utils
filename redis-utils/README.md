@@ -165,7 +165,8 @@ This module depends on:
 
 - Kotlin Standard Library
 - Jedis (`redis.clients:jedis`), an `api` dependency
-- kotlin-logging and kotlinx-coroutines, internally
+- kotlin-logging and kotlinx-coroutines, internally, and `slf4j-api` 2.x, which kotlin-logging needs, at runtime. To see
+  the logs, add an SLF4J provider such as Logback to your application
 - Not core-utils: depend on it yourself to use it
 
 ## Installation

@@ -19,14 +19,13 @@ package com.pambrose.common.service
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module
 import io.dropwizard.metrics.servlets.HealthCheckServlet
-import jakarta.servlet.ServletContext
 
 /**
- * Gives every Dropwizard [HealthCheckServlet] that is initialized with this context a Jackson mapper that can write the
- * `Optional` values a check puts in its details.
+ * The servlet context attributes that give a Dropwizard [HealthCheckServlet] initialized with that context a Jackson
+ * mapper that can write the `Optional` values a check puts in its details.
  *
  * By default the servlet uses a mapper without modules, and since 2.16 Jackson refuses to write an `Optional` with one.
  * The response then fails partway, so a healthy service looks down to its probe.
  */
-internal fun ServletContext.provideHealthCheckMapper() =
-  setAttribute(HealthCheckServlet.HEALTH_CHECK_MAPPER, ObjectMapper().registerModule(Jdk8Module()))
+internal fun healthCheckAttributes(): Map<String, Any> =
+  mapOf(HealthCheckServlet.HEALTH_CHECK_MAPPER to ObjectMapper().registerModule(Jdk8Module()))

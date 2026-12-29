@@ -60,6 +60,11 @@ private val logger = KotlinLogging.logger {}
  * `Content-Length: 0`), and with a `Content-Type` only when the servlet set a valid one. Servlet processing runs on
  * [kotlinx.coroutines.Dispatchers.IO]. The servlet's `destroy()` is called when the application stops.
  *
+ * Some servlets take their configuration from context attributes: Dropwizard's `HealthCheckServlet` and
+ * `MetricsServlet`, for example, read their registry from one when they are constructed without it. Those in
+ * [contextAttributes] are set before the servlet is initialized. Each mounted servlet has a context of its own, so an
+ * attribute given to one is not seen by another.
+ *
  * Log lines name the servlet by the name in the config it keeps once initialized, or by its class when it keeps none.
  *
  * When the servlet throws (a [kotlinx.coroutines.CancellationException] included), or sets a header name or value that
@@ -73,14 +78,18 @@ private val logger = KotlinLogging.logger {}
  *
  * @param path the URL path at which the servlet should be mounted
  * @param servlet the Jakarta servlet instance to handle requests
+ * @param contextAttributes the attributes to set in the servlet's context, by name
  */
+@JvmOverloads
 fun Route.servlet(
   path: String,
   servlet: HttpServlet,
+  contextAttributes: Map<String, Any> = emptyMap(),
 ) {
   // init(ServletConfig) stores the config and then calls the no-arg init(); servlets such as
   // Dropwizard's HealthCheckServlet do their setup only in the former.
   val context = KtorServletContext()
+  contextAttributes.forEach { (name, value) -> context.setAttribute(name, value) }
   servlet.init(KtorServletConfig(servlet.javaClass.name, context))
   val name = servlet.servletConfig?.servletName ?: servlet.javaClass.name
   // Mirror a container's lifecycle: destroy the servlet when this application stops. The event bus can outlive

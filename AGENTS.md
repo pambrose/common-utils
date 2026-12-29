@@ -349,6 +349,12 @@ reused them, its Dokka workers ran the runner out of memory and swap, which ends
 received a shutdown signal" or "lost communication with the server" and no error from the build. Pull requests
 skip that Dokka run, so only pushes to `develop` and `master` (and a run started by hand) failed this way.
 
+Only runs on `develop` save CI caches; the comment above `test.yml`'s jobs says why. Give a new job that uses
+setup-gradle the same `cache-read-only` line, since the default saves from `master` instead; a job with no cache of its
+own on `develop` restores another job's. The build cache is among them, so a pull request's build takes the results of
+tasks whose inputs it doesn't change, tests included, from `develop`'s last run. Runs on `master`, and pull requests
+into it, start with no cache. `gh cache list` shows what there is.
+
 The Codecov upload has a job of its own, `codecov` in `test.yml`. It authenticates with a GitHub OIDC token
 (`use_oidc: true`), so no Codecov secret is stored. Only that job holds `id-token: write`, so the permission never
 reaches a job that runs the build, which compiles Dependabot-proposed versions. A pull request from a fork gets no
@@ -441,22 +447,25 @@ the same `-Dmaven.repo.local`). It resolves the KMP modules through their Gradle
 modules, versionless, through the BOM, and compiles for jvm and js (the published targets: both publish with
 `-PpublishedTargetsOnly`). The ABI dumps check declarations; this checks the POMs and module metadata that ship them.
 - Each module also runs on its own, on the runtime classpath of a consumer that depends on nothing else from this
-  repository, so another module can't cover for a dependency it leaves out. `runMetadata-<module>` resolves that
-  classpath from the Gradle module metadata and `runPom-<module>` from the POMs alone, as Maven's consumers do, and
-  `comparePom-<module>` fails when a library the modules declare resolves to another version from the POM, as one
-  raised by a Gradle constraint would. The code they run is the module's object in
+  repository, so another module can't cover for a dependency it leaves out. `runGradle-<module>` runs it on the
+  classpath Gradle resolves from the module metadata, and `runMaven-<module>` on the one Maven resolves from the POM.
+  `compareMaven-<module>` fails when Maven gives a library that the modules declare another version than Gradle does, as
+  it would for one raised by a Gradle constraint. The code they run is the module's object in
   `smoke-test/src/jvmMain/kotlin/smoke/ModuleSmoke.kt`. It must call something that needs the module's libraries, since
   loading a class doesn't link them: core-utils 6.1.0 passed the old load-a-class check without the SLF4J that its
-  logging needs.
-- Gradle reads the POMs, and it resolves a version conflict to the highest version where Maven takes the nearest
-  declaration. When raising a transitive dependency, check the result once with Maven itself (`mvn dependency:tree` in
-  a scratch project).
+  logging needs. A module that brings kotlin-logging without SLF4J 2.x fails before its object runs.
+- `resolveWithMaven` runs Maven itself, once for all the modules, because Gradle resolves a version conflict to the
+  highest version where Maven takes the nearest declaration. The build downloads the Maven release and the dependency
+  plugin that the catalog names (`maven`, `mavenDependencyPlugin`), so nothing needs installing, and ignores the user's
+  `settings.xml`. Maven reads the published artifacts from the local repository (`maven.repo.local.tail`) and keeps its
+  own downloads, about 200 MB, in `smoke-test/build/maven-repository`. The classpaths it gives are in
+  `smoke-test/build/maven-projects/<module>/classpath.txt`, the place to look when raising a transitive dependency.
 - It reads the version from `gradle.properties`, the modules from `settings.gradle.kts` and `kmpModuleNames`, and
   Kotlin from the catalog, so a new module is resolved without an edit, and `smokeTest` fails until `ModuleSmoke.kt` has
   an object for it.
 - `exclusiveContent` lets only the local repository serve `com.pambrose.common-utils`. Until the version is bumped,
   `gradle.properties` names a release that is on Maven Central, and without the filter a missing local artifact
-  would quietly come from there.
+  would quietly come from there. `resolveWithMaven` gives Maven the same rule as a groupId filter for `central`.
 - Its `settings.gradle.kts` repeats the root's foojay resolver version; bump both together.
 
 CodeScene (project 7520 on codescene.io, whose badge the README shows) reviews every pull request through its
@@ -501,10 +510,11 @@ other Netty module at their own version. Check that list when grpc changes, stay
 against, and drop the declarations once grpc brings the catalog's version or later. grpc-utils raises the Guava that
 grpc-stub brings the same way.
 
-kotlin-logging logs through SLF4J but doesn't declare it, so a module that logs, and gets `slf4j-api` from none of its
-other dependencies, declares it `runtimeOnly` (core-utils, guava-utils and prometheus-utils). Without it, the first
-logger a consumer's code reaches fails with `NoClassDefFoundError`. Logback, which every module's tests use, hides that
-from them; the smoke test doesn't have it.
+kotlin-logging logs through SLF4J but doesn't declare it, so a module that logs declares `slf4j-api` `runtimeOnly`,
+unless core-utils or guava-utils brings it. Without it, the first logger a consumer's code reaches fails with
+`NoClassDefFoundError`. Don't leave it to another library either: Jedis brings 1.7.36, which finds no 2.x provider and
+so discards every log line. Logback, which every module's tests use, hides both from them, so the smoke test, which
+doesn't have it, checks for both.
 
 No module uses Jackson itself, but email-utils and service-utils declare it: Resend brings 2.21.6 and Dropwizard
 Metrics' `metrics-json` 2.12.7, both with `jackson-core` and `jackson-databind` advisories, and consumers get them at

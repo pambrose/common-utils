@@ -44,5 +44,7 @@ public final class com/pambrose/common/response/ResponseUtilsKt {
 
 public final class com/pambrose/common/servlet/ServletRouteKt {
 	public static final fun servlet (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljakarta/servlet/http/HttpServlet;)V
+	public static final fun servlet (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljakarta/servlet/http/HttpServlet;Ljava/util/Map;)V
+	public static synthetic fun servlet$default (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljakarta/servlet/http/HttpServlet;Ljava/util/Map;ILjava/lang/Object;)V
 }
 

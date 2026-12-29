@@ -26,6 +26,12 @@ concurrency:
 
 # Third-party actions are pinned to a commit SHA, with the release in a trailing comment; Dependabot updates both.
 # Every job has a timeout, so a hung test cannot hold a runner for the 6-hour default.
+#
+# Only develop saves caches. A run can restore those of its own branch, a pull request's base branch or master, so
+# develop's serve every pull request into it, where one's own would serve no other run. GitHub keeps 10 GB of them for
+# a repository, evicts the least recently used beyond it, and deletes one that goes unused for 7 days. master's, the
+# only ones setup-gradle saves by default, would mostly expire unused, so its few runs, the weekly ones included, build
+# from scratch.
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -43,13 +49,20 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      # `build` compiles linuxX64 (and links its tests), which downloads the Kotlin/Native toolchain.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
-          restore-keys: konan-${{ runner.os }}-
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
+
+      # `build` compiles linuxX64 (and links its tests), which downloads the Kotlin/Native toolchain. The smoke test's
+      # Maven repository is here to spare Maven Central, which limits request rates, rather than to save time. The
+      # catalog names the versions of both.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: downloads
+        with:
+          path: |
+            ~/.konan
+            smoke-test/build/maven-repository
+          key: konan-maven-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-maven-${{ runner.os }}-
 
       # `build` runs lintKotlin and detekt through `check`, so there is no separate lint step.
       - name: Build and test
@@ -82,6 +95,15 @@ jobs:
       # A separate consumer build of what the step above published: see smoke-test/build.gradle.kts.
       - name: Smoke-test the published artifacts
         run: ./gradlew -p smoke-test smokeTest
+
+      - name: Save the Kotlin/Native toolchain and the Maven repository
+        if: github.ref == 'refs/heads/develop' && steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.konan
+            smoke-test/build/maven-repository
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
 
       - name: Generate Kover XML coverage report
         run: ./gradlew koverXmlReport
@@ -164,10 +186,13 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
 
       # setup-gradle caches ~/.gradle but not the Kotlin/Native toolchain. The catalog pins the Kotlin plugin, so its
       # hash is a good cache key.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: konan
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
@@ -176,6 +201,13 @@ jobs:
 
       - name: Run macOS and iOS simulator tests
         run: ./gradlew macosArm64Test iosSimulatorArm64Test
+
+      - name: Save the Kotlin/Native toolchain
+        if: github.ref == 'refs/heads/develop' && steps.konan.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan.outputs.cache-primary-key }}
 
       - name: Upload reports
         if: failure()
@@ -203,14 +235,10 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
-          # A catalog bump that leaves Kotlin alone still restores the toolchain; Gradle downloads what is missing.
-          restore-keys: konan-${{ runner.os }}-
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
 
+      # No cache of ~/.konan: on Windows, restoring one takes as long as downloading the toolchain again.
       - name: Run mingwX64 tests
         shell: bash
         run: ./gradlew mingwX64Test

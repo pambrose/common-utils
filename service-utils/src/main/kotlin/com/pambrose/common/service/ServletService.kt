@@ -57,7 +57,7 @@ class ServletService(
 
   private val server =
     jettyServer(bindAddress, port, filters) {
-      servletContext.provideHealthCheckMapper()
+      healthCheckAttributes().forEach { (name, value) -> servletContext.setAttribute(name, value) }
       servletGroup.servletMap.forEach { (path, servlet) ->
         addServlet(ServletHolder(servlet), path)
       }

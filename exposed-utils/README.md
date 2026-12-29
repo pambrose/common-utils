@@ -208,7 +208,7 @@ MyTable.upsert(conflictIndex, onUpdateExclude = listOf(MyTable.email)) {
 This module depends on:
 
 - Kotlin Standard Library
-- kotlin-logging (`KotlinSqlLogger` takes a `KLogger`)
+- kotlin-logging (`KotlinSqlLogger` takes a `KLogger`), and `slf4j-api`, which it needs, at runtime
 - JetBrains Exposed Core
 - JetBrains Exposed JDBC
 - JetBrains Exposed Joda-Time (used by the `DateTime` expression helpers)

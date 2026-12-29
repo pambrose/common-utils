@@ -36,7 +36,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # Only develop saves the Gradle caches: see test.yml.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
 
       - name: Generate KDocs
         run: ./gradlew :dokkaGenerate

@@ -45,8 +45,8 @@ serialization = "1.13.0"
 # Logging
 logback = "1.6.10"
 logging = "8.0.7"
-# kotlin-logging logs through SLF4J but leaves it to its users, so a module that logs, and gets SLF4J from none of its
-# other dependencies, declares it at runtime. kotlin-logging needs the 2.x API.
+# kotlin-logging logs through SLF4J but leaves it to its users, so a module that logs declares it at runtime, unless
+# another of these modules brings it. kotlin-logging needs the 2.x API, and a library can bring 1.7 (Jedis does).
 slf4j = "2.0.20"
 
 # Frameworks
@@ -83,6 +83,10 @@ zipkinReporter = "3.5.3"
 # guava-utils exports it as `api`. The root build script's toolConstraints also raise detekt's and ktlint's to it (see
 # lz4 below).
 guava = "33.8.0-jre"
+
+# The smoke test's Maven, which resolves the published POMs as a Maven consumer's build does (see smoke-test/).
+maven = "3.10.3"
+mavenDependencyPlugin = "3.11.0"
 
 # Other
 resend = "4.36.0"
@@ -213,6 +217,10 @@ ktor-server-forwarded-header = { module = "io.ktor:ktor-server-forwarded-header"
 freemarker = { module = "org.freemarker:freemarker", version.ref = "freemarker" }
 opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api", version.ref = "opentelemetry" }
 lz4-java = { module = "at.yawk.lz4:lz4-java", version.ref = "lz4" }
+
+# The smoke test runs these; no module uses them
+maven-distribution = { module = "org.apache.maven:apache-maven", version.ref = "maven" }
+maven-dependency-plugin = { module = "org.apache.maven.plugins:maven-dependency-plugin", version.ref = "mavenDependencyPlugin" }
 
 [bundles]
 # Frameworks
