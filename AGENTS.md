@@ -32,6 +32,9 @@ Run `make help` for a self-documenting list of every target.
   on macOS, and `:dokkaGenerate`. The native-windows job, the Codecov upload and the Dependencies and Weekly
   workflows do not run locally. Up-to-date and cached task results are reused, so use `make tests` to rerun every
   check
+- `make advisories` - Check every dependency the modules ship, and the versions the build raises its own tools'
+  dependencies to, against the security advisories published in each dependency's own GitHub repository; see the
+  Dependencies workflow notes below. It needs a logged-in `gh`. `make release` runs it
 - `make smoke-test` - Publish locally (into `build/ci-m2`, not `~/.m2`) and run the `smoke-test/` consumer build
   against it; see "Published-artifact smoke test" below
 - `make test-jdks` - Run every JVM test on JDK 21 and then 25 (the Makefile's `TEST_JDKS`, which matches the Weekly
@@ -81,9 +84,9 @@ Run `make help` for a self-documenting list of every target.
   working tree is clean
 - `make release` - Release the version in `gradle.properties` once its release PR (the version bump, CHANGELOG,
   RELEASE_NOTES, README and llms.txt) has merged into `develop`: `make release-check`, then `make release-review`,
-  then `make tests`, then a confirmation prompt, `make publish-maven-central`, `make release-tag`, which tags the release commit as the version
-  and pushes the tag, and `make release-promote`, which fast-forwards `master` to it (see Branches). A tag on that
-  commit that creating the GitHub release first already made is reused. When the GitHub release
+  then `make advisories` and `make tests`, then a confirmation prompt, `make publish-maven-central`,
+  `make release-tag`, which tags the release commit as the version and pushes the tag, and `make release-promote`,
+  which fast-forwards `master` to it (see Branches). A tag on that commit that creating the GitHub release first already made is reused. When the GitHub release
   doesn't exist yet, it prints the `gh release create` command. A tag ruleset ("Protect tags") blocks moving or
   deleting any tag, so fixing a wrong release tag means disabling the ruleset first. It needs the publish targets' prerequisites and a
   logged-in `gh`. It records HEAD as `RELEASE_SHA` when it starts and exports it to every step: `release-check`
@@ -102,7 +105,8 @@ Run `make help` for a self-documenting list of every target.
   README.md and llms.txt mention it and no longer give the previous version in a coordinate, a Maven `<version>` or
   llms.txt's Version line. No tag of the version is on another commit, here or on GitHub. Every CI check on HEAD
   passed, and each job in the Makefile's `RELEASE_REQUIRED_JOBS` ran and passed, so renaming a CI job means updating
-  that list. No known vulnerability ships, whatever its ecosystem or severity: Maven alerts cover the artifacts'
+  that list. No vulnerability that GitHub's advisory database knows of ships, whatever its ecosystem or severity
+  (`make advisories`, a later step, covers the ones it lacks): Maven alerts cover the artifacts'
   dependencies and the build classpath, npm ones the JS toolchain `make tests` runs, and Actions ones the CI that
   vouches for the commit. Dependabot's alerts are only for `master`, the last release, so an open one passes only when
   GitHub's dependency-graph comparison of `master` and the release commit shows the release removing a vulnerable
@@ -113,8 +117,9 @@ Run `make help` for a self-documenting list of every target.
   `settings.gradle.kts` and `kmpModuleNames`, so adding a module needs no Makefile change
 - `make release-review` - Lists every commit since the previous release (CHANGELOG.md's section below the version's)
   with the merged pull request it came from and who opened it, and the build and CI files they change (the Makefile's
-  `RELEASE_REVIEW_PATHS`), then asks before going on. `make release` runs it between `release-check` and
-  `make tests`, which runs the release's code on the host whose keychain holds the publishing secrets. It is there for
+  `RELEASE_REVIEW_PATHS`), then asks before going on. `make release` runs it after `release-check` and before
+  `make advisories` and `make tests`, which run the release's code (the build scripts, for the first) on the host whose
+  keychain holds the publishing secrets. So don't add a step that runs Gradle to `release-check`. It is there for
   a pull request merged with a stolen GitHub token. Since such a token can also edit CHANGELOG.md and create a tag, the
   previous release must be on Maven Central and its tag on `origin/master`, and its CHANGELOG.md heading must be a plain
   `X.Y.Z` version (the Makefile's `read_prev_release`, which `release-check` uses too): a heading such as
@@ -296,12 +301,13 @@ reflect.
 
 Dependabot (`.github/dependabot.yml`) opens weekly version-update PRs for the Gradle ecosystem (catalog
 libraries and plugins, plus the Gradle wrapper) and for GitHub Actions. Kotlin updates get their own group, since
-they move the scripting artifacts, `kotlin-reflect` and the plugin ids together. Three `ignore` rules:
-`io.netty:netty-tcnative-boringssl-static` gets no automatic PR at all, because it tracks the version grpc-java
-pins for the grpc release in use (see the tcnative note below; bump it by hand alongside grpc, and note the rule
-suppresses security-update PRs too, though alerts still fire). Jackson (`com.fasterxml.jackson.core` and
-`.datatype`) gets patch updates only, since it is declared just to raise the versions Resend and Dropwizard Metrics
-bring (see the Jackson note below); a new Jackson line, for a fix that exists only there, is a hand bump.
+they move the scripting artifacts, `kotlin-reflect` and the plugin ids together. Its `ignore` rules stop version updates
+only: with `target-branch` set, security updates don't read the entry, so one still opens a PR, against `master`, to
+retarget. `io.netty:netty-tcnative-boringssl-static` gets no version update at all, because it tracks the version
+grpc-java pins for the grpc release in use (see the tcnative note below; bump it by hand alongside grpc). Jackson
+(`com.fasterxml.jackson.core` and `.datatype`) gets patch updates only, since it is declared just to raise the versions
+Resend and Dropwizard Metrics bring (see the Jackson note below); a new Jackson line, for a fix that exists only there,
+is a hand bump. The rest of `io.netty` gets patch updates only for the same reason (see the Netty note below).
 `org.jetbrains.kotlinx:kotlinx-datetime` gets patch updates only too, which holds it at 0.8.x. Nothing in this repo
 needs its `-0.6.x-compat` line (exposed-utils uses `exposed-jodatime`, and core-utils' API uses `kotlin.time.Instant`),
 but core-utils exports kotlinx-datetime as `api`, so consumers inherit it: keep the compat artifacts so a consumer that
@@ -370,7 +376,8 @@ that consumers inherit. It runs on pushes to `develop` and `master` and on pull 
 The graph covers every configuration, the build classpath and tools' worker classpaths included, so a vulnerable
 dependency of a build plugin or tool raises an alert like a published one. Where the newest release of the plugin or
 tool still brings one, the root build script raises it to a catalog version, and each raise names the advisory and
-when to drop it:
+when to drop it, which is once the tool brings the catalog's version or later: a version that only fixes the advisory
+named may have newer ones, as OpenTelemetry 1.67.0 and lz4 1.11.4 did.
 - The `buildscript` block constrains the build classpath: FreeMarker (Kover 0.9.11's HTML reporter brings 2.3.32,
   GHSA-27j2-h3m2-8237, critical) and Jackson's `jackson-core` and `jackson-databind` (Dokka 2.3.1's plugin brings
   2.22.4, the last of its line, whose four CVEs are fixed in 2.23.1 and, on the 2.21 line, in 2.21.10). Jackson's
@@ -388,7 +395,7 @@ when to drop it:
 - `toolSubstitutions`, applied the same way, replaces a module that has no fixed release under its own coordinates
   with a catalog library: the Analysis API's `org.lz4:lz4-java` 1.7.1 becomes `at.yawk.lz4:lz4-java`, where the
   project moved (org.lz4's last release, 1.8.1, only relocates there). A constraint can't do it, since no org.lz4
-  version is free of the advisories.
+  version is free of the advisories. `toolConstraints` lists it too, for an Analysis API that asks for `at.yawk.lz4`.
 
 The submitted graph puts every configuration of the build in one manifest, which GitHub names `settings.gradle.kts`,
 so that is the file an alert or the review names whichever project resolved the package; `./gradlew
@@ -396,10 +403,19 @@ buildEnvironment` and `:<module>:dependencies` show where it comes from (run eac
 `org.gradle.parallel` the combined report interleaves). The review also names only some of the vulnerable versions
 it finds on a run, and a different set each time, so check a whole graph against GitHub's advisory database
 (`gh api -X GET /advisories -f ecosystem=maven -f affects=<group:artifact@version,...>`, which takes many packages
-per call) rather than fixing what one run shows. That database can lack an advisory that a project has published only
-in its own repository: on 2026-12-26 it had none of the four that Jackson published for 2.22.4 on 2026-12-14. So for
-Jackson, also read `gh api repos/FasterXML/jackson-core/security-advisories` and the same for `jackson-databind`. On
-the first pull request after the workflow arrived, master had no snapshot, so the review counted every resolved
+per call) rather than fixing what one run shows.
+
+That database can lack an advisory that a project has published only in its own repository, and then nothing above
+reports it: on 2026-12-28 it had none of the four that Jackson published for 2.22.4, nor any of the 37 in Netty's
+repository that cover the 4.2.17.Final grpc-utils 6.1.0 brings. `make advisories` reads those repositories instead.
+Each module's `shippedDependencies` task prints what its JVM consumers get at runtime, and the root's the versions in
+`toolConstraints`, `toolSubstitutions` and the `buildscript` block; `scripts/check-advisories.py` asks GitHub for the
+advisories of each one's project. Its `REPOSITORIES` maps a group to the project's repositories, and a group that is
+missing fails the check, so a new dependency needs an entry there. Maintainers type an advisory's version range by hand,
+so one the script can't read counts as a match; put a match that doesn't apply in `IGNORED`, with the reason. No CI job
+runs it, since a newly published advisory would then fail unrelated pull requests; `make release` does.
+
+On the first pull request after the workflow arrived, master had no snapshot, so the review counted every resolved
 package as added and waited out its 5-minute `retry-on-snapshot-warnings-timeout`; once a branch's pushes submit, a
 pull request into it is compared against its base's snapshot. `make release-check` compares `master`'s snapshot with
 the release commit's the same way.
@@ -418,12 +434,22 @@ passes. Run either by hand from the Actions tab to check `develop`. Neither work
 `smoke-test/` is a separate Gradle build, not included in `settings.gradle.kts`, that consumes the artifacts the
 `test` job publishes to the local Maven repository (`make smoke-test` publishes them to `build/ci-m2` and passes
 the same `-Dmaven.repo.local`). It resolves the KMP modules through their Gradle module metadata and the JVM
-modules, versionless, through the BOM, compiles for jvm and js (the published targets: both publish with
-`-PpublishedTargetsOnly`), and `runJvm` loads one class
-from every JVM module. The ABI dumps check declarations; this checks the POMs and module metadata that ship them.
+modules, versionless, through the BOM, and compiles for jvm and js (the published targets: both publish with
+`-PpublishedTargetsOnly`). The ABI dumps check declarations; this checks the POMs and module metadata that ship them.
+- Each module also runs on its own, on the runtime classpath of a consumer that depends on nothing else from this
+  repository, so another module can't cover for a dependency it leaves out. `runMetadata-<module>` resolves that
+  classpath from the Gradle module metadata and `runPom-<module>` from the POMs alone, as Maven's consumers do, and
+  `comparePom-<module>` fails when a library the modules declare resolves to another version from the POM, as one
+  raised by a Gradle constraint would. The code they run is the module's object in
+  `smoke-test/src/jvmMain/kotlin/smoke/ModuleSmoke.kt`. It must call something that needs the module's libraries, since
+  loading a class doesn't link them: core-utils 6.1.0 passed the old load-a-class check without the SLF4J that its
+  logging needs.
+- Gradle reads the POMs, and it resolves a version conflict to the highest version where Maven takes the nearest
+  declaration. When raising a transitive dependency, check the result once with Maven itself (`mvn dependency:tree` in
+  a scratch project).
 - It reads the version from `gradle.properties`, the modules from `settings.gradle.kts` and `kmpModuleNames`, and
-  Kotlin from the catalog, so a new module is resolved without an edit. A new JVM module's class belongs in
-  `smoke-test/src/jvmMain/kotlin/smoke/Main.kt`.
+  Kotlin from the catalog, so a new module is resolved without an edit, and `smokeTest` fails until `ModuleSmoke.kt` has
+  an object for it.
 - `exclusiveContent` lets only the local repository serve `com.pambrose.common-utils`. Until the version is bumped,
   `gradle.properties` names a release that is on Maven Central, and without the filter a missing local artifact
   would quietly come from there.
@@ -464,13 +490,27 @@ POM lists, update that list to match. The catalog deliberately runs tcnative ahe
 against the 2.0.81.Final that grpc 1.86.0 still names), so don't move it back to match; a later grpc bump is the
 time to bring the two together again.
 
+No module uses Netty itself either, beyond the TLS types in grpc-netty's API, but grpc-utils declares it: grpc 1.86.0
+brings 4.2.17.Final, and Netty's own repository lists 37 advisories that cover it, one of them critical. The catalog's
+`netty` raises it through the three Netty modules grpc-netty's POM declares, in the same scopes, and those bring every
+other Netty module at their own version. Check that list when grpc changes, stay on the Netty line grpc is built
+against, and drop the declarations once grpc brings the catalog's version or later. grpc-utils raises the Guava that
+grpc-stub brings the same way.
+
+kotlin-logging logs through SLF4J but doesn't declare it, so a module that logs, and gets `slf4j-api` from none of its
+other dependencies, declares it `runtimeOnly` (core-utils, guava-utils and prometheus-utils). Without it, the first
+logger a consumer's code reaches fails with `NoClassDefFoundError`. Logback, which every module's tests use, hides that
+from them; the smoke test doesn't have it.
+
 No module uses Jackson itself, but email-utils and service-utils declare it: Resend brings 2.21.6 and Dropwizard
 Metrics' `metrics-json` 2.12.7, both with `jackson-core` and `jackson-databind` advisories, and consumers get them at
 runtime. The catalog's `jackson` (and `jacksonAnnotations`, which has carried only the minor version since 2.20; keep
 it at `jackson`'s minor) raises them. They are direct dependencies rather than a `jackson-bom` platform because a BOM
 imported in a published POM does not reach a Maven 3 consumer's transitive dependencies, while a direct one wins as
 the nearer. Maven does not align Jackson's modules the way Gradle does from Jackson's module metadata, so email-utils
-lists every Jackson module Resend uses; check that list when Resend changes. Once Resend and Metrics bring a Jackson
+lists every Jackson module Resend uses; check that list when Resend changes. service-utils also uses
+`jackson-datatype-jdk8`, since Jackson from 2.16 refuses to write an `Optional` without it, and a health check's details
+can hold one, which the 2.12.7 that Metrics brings wrote. Once Resend and Metrics bring a Jackson
 that no advisory affects, Jackson's own repository advisories included, the declarations can go. email-utils raises
 Resend's JSON-java (`org.json:json` 20250517, GHSA-ghc9-756g-vrcv) to the catalog's `orgJson` the same way. A
 build-only tool's vulnerable dependencies are raised separately, Dokka's Jackson to the same catalog version, so rerun

@@ -15,16 +15,17 @@ versions = "0.67.0"
 # (GHSA-27j2-h3m2-8237). Drop it once Kover's own is 2.3.35 or later.
 freemarker = "2.3.35"
 # The root build script's toolConstraints raise the Swift export worker's, detekt's and ktlint's to it: Kotlin 2.5.0's
-# swift-export-embeddable and Analysis API bring 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx). Drop it once
-# Kotlin's own is 1.67.0 or later.
+# swift-export-embeddable and Analysis API bring 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx). GHSA-rhhp-9w3f-775x
+# covers 1.64.0 to 1.68.0. Drop it once Kotlin's own is this version or later.
 opentelemetry = "1.69.0"
 # The root build script's toolSubstitutions put it in place of the org.lz4:lz4-java 1.7.1 that Kotlin 2.5.0's Analysis
 # API, which detekt 2.0.0-alpha.8 and ktlint 2.0.0 run on, brings to each module's detekt and ktlint configurations
-# (GHSA-cmp6-m4wj-q63q and seven more). org.lz4 has no fixed release: its last, 1.8.1, only relocates to at.yawk.lz4, whose 1.11.4 fixes them all. The
-# same API brings Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94), raised to the catalog's guava, and OpenTelemetry 1.41.0 (see
-# opentelemetry above). Drop the lz4 and Guava raises once the Analysis API brings at.yawk.lz4 1.11.4 and Guava 33.7.2
-# or later.
-lz4 = "1.16.0"
+# (GHSA-cmp6-m4wj-q63q and seven more). org.lz4 has no fixed release: its last, 1.8.1, only relocates to at.yawk.lz4,
+# whose 1.11.4 fixes those, but which had two more of its own (GHSA-48mj-8f7c-7qfm and GHSA-7hwq-8cqw-2vx2), fixed in
+# 1.17.1. The same API brings Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94), raised to the catalog's guava, and OpenTelemetry
+# 1.41.0 (see opentelemetry above). toolConstraints raise at.yawk.lz4 too, for when the API asks for it by that name:
+# then the substitution can go. Drop the lz4 and Guava raises once the API brings the catalog's versions or later.
+lz4 = "1.17.1"
 
 # Kotlin & kotlinx
 # Governs the kotlin-scripting-* artifacts, kotlin-reflect and, through the Kotlin plugin ids, the compiler: no other
@@ -45,6 +46,9 @@ serialization = "1.13.0"
 # Logging
 logback = "1.6.10"
 logging = "8.0.7"
+# kotlin-logging logs through SLF4J but leaves it to its users, so a module that logs, and gets SLF4J from none of its
+# other dependencies, declares it at runtime. kotlin-logging needs the 2.x API.
+slf4j = "2.0.20"
 
 # Frameworks
 dropwizard = "4.2.40"
@@ -52,6 +56,11 @@ grpc = "1.86.0"
 jakartaServlet = "6.1.0"
 jetty = "12.1.16"
 ktor = "3.6.3"
+# No module uses Netty itself, beyond the TLS types grpc-netty's API exposes. grpc 1.86.0 brings 4.2.17.Final, which 37
+# advisories in Netty's own repository cover, so grpc-utils declares grpc-netty's three Netty dependencies at this
+# version. Dependabot ignores Netty's minor and major updates (see dependabot.yml). Drop it once grpc's own is this
+# version or later.
+netty = "4.2.22.Final"
 # Tracks the tcnative that grpc pins, bumped by hand with grpc. Deliberately ahead of grpc 1.86.0's 2.0.81.Final
 # (see AGENTS.md); bring the two together again on a later grpc bump.
 tcnative = "2.0.87.Final"
@@ -82,8 +91,9 @@ resend = "4.36.0"
 # with jackson-core and jackson-databind advisories, so those two modules declare both artifacts at this version. The
 # root build script raises the 2.22.4 that Dokka 2.3.1 runs on to it too.
 # It is on the 2.23 line because 2.22 closed at 2.22.4, whose advisories are fixed in 2.23.1 (and, on the 2.21 line that
-# Resend uses, in 2.21.10). Dependabot ignores Jackson's minor and major updates (see dependabot.yml), so move to a
-# newer line by hand, as when a fix exists only there.
+# Resend uses, in 2.21.10). Don't move it to 2.21: it has to stay above the 2.22.4 that Dokka brings, since a Gradle
+# constraint can't lower a version, and that 6.1.0 gave consumers. Dependabot ignores Jackson's minor and major updates
+# (see dependabot.yml), so move to a newer line by hand, as when a fix exists only there.
 jackson = "2.23.1"
 # jackson-annotations has carried only the minor version since 2.20; keep it at jackson's minor.
 jacksonAnnotations = "2.23"
@@ -109,6 +119,7 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 # Logging
 # Multiplatform root artifact; JVM consumers resolve the jvm variant automatically.
 kotlin-logging = { module = "io.github.oshai:kotlin-logging", version.ref = "logging" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 
 # Frameworks -- Dropwizard
@@ -120,6 +131,9 @@ dropwizard-servlets = { module = "io.dropwizard.metrics:metrics-jakarta-servlets
 grpc-inprocess = { module = "io.grpc:grpc-inprocess", version.ref = "grpc" }
 grpc-netty = { module = "io.grpc:grpc-netty", version.ref = "grpc" }
 grpc-stub = { module = "io.grpc:grpc-stub", version.ref = "grpc" }
+netty-codec-http2 = { module = "io.netty:netty-codec-http2", version.ref = "netty" }
+netty-handler-proxy = { module = "io.netty:netty-handler-proxy", version.ref = "netty" }
+netty-transport-native-unix-common = { module = "io.netty:netty-transport-native-unix-common", version.ref = "netty" }
 netty-tcnative = { module = "io.netty:netty-tcnative-boringssl-static", version.ref = "tcnative" }
 
 # Frameworks -- Jakarta Servlet
@@ -175,6 +189,7 @@ resend = { module = "com.resend:resend-java", version.ref = "resend" }
 jackson-core = { module = "com.fasterxml.jackson.core:jackson-core", version.ref = "jackson" }
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
 jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jacksonAnnotations" }
+jackson-datatype-jdk8 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jdk8", version.ref = "jackson" }
 jackson-datatype-jsr310 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
 
 # Other -- JSON-java (see the orgJson version)

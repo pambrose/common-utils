@@ -137,11 +137,13 @@ service.sendEmail(
 )
 ```
 
-A successful send is logged at info level with the recipient counts and the Resend message id. The addresses
-themselves are never logged, since they are personal data. A failure is thrown and deliberately not logged here,
-so it is reported once — by the caller that catches it — instead of twice. Resend rejecting the request (a non-2xx
-response) throws `ResendException`; a transport failure (DNS, connect or read timeout) throws a plain
-`RuntimeException` wrapping the `IOException`, so catch both.
+A successful send is logged at info level with the recipient counts and the Resend message id. If Resend accepts the
+email but its reply holds no id, for instance because a proxy replaced the body, `sendEmail` returns normally, since
+sending it again would deliver it twice, and logs a warning instead. The addresses themselves are never logged, since
+they are personal data. A failure is thrown and deliberately not logged here, so it is reported once — by the caller
+that catches it — instead of twice. Resend rejecting the request (a non-2xx response) throws `ResendException`; a
+transport failure (DNS, connect or read timeout) throws a plain `RuntimeException` wrapping the `IOException`, so
+catch both.
 
 ### Receiving Webhooks
 
@@ -314,7 +316,8 @@ dependencies {
 - `isValidEmail` is a syntax check only — it says nothing about whether the mailbox exists or accepts mail
 - Normalize addresses with `toResendEmail` before comparing or storing them; `Email` equality is exact string
   equality, so an untrimmed or mixed-case address will not match its normalized form
-- `sendEmail` returns `Unit`; the Resend message id appears only in the info-level log line
+- `sendEmail` returns `Unit`; the Resend message id appears only in the info-level log line, or a warning in its place
+  when Resend's reply holds none
 
 ## Security Considerations
 

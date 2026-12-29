@@ -37,9 +37,9 @@ class ResendService(
   /**
    * Sends an email via the Resend API.
    *
-   * A successful send is logged at info level with the recipient counts and the Resend message id.
-   * Recipient addresses are not logged, since they are personal data. A failure is thrown rather than logged,
-   * so the caller decides how to report it.
+   * A successful send is logged at info level with the recipient counts and the Resend message id, or at warn level
+   * when Resend accepted the request but its reply holds no message id. Recipient addresses are not logged, since they
+   * are personal data. A failure is thrown rather than logged, so the caller decides how to report it.
    *
    * @param from the sender email address.
    * @param to the list of recipient email addresses.
@@ -69,9 +69,16 @@ class ResendService(
         html(html)
         build()
       }
-    val response: CreateEmailResponse = emails.send(request)
+    // The SDK returns null when the body of a 2xx reply is not a JSON object, and Resend (or a proxy in front of it) has
+    // taken the email by then. Failing here would lead a caller that retries to send it twice.
+    val response: CreateEmailResponse? = emails.send(request)
+    val messageId: String? = response?.id
+    val recipients = "${to.size} to, ${cc.size} cc, and ${bcc.size} bcc recipients"
 
-    logger.info { "Sent email [${response.id}] to ${to.size} to, ${cc.size} cc, and ${bcc.size} bcc recipients" }
+    if (messageId != null)
+      logger.info { "Sent email [$messageId] to $recipients" }
+    else
+      logger.warn { "Sent email to $recipients, but Resend's reply holds no message id" }
   }
 
   private companion object {

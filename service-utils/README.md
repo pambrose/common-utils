@@ -336,7 +336,7 @@ Also used, but as `implementation` details that consumers do not inherit:
 
 - prometheus-utils, and the Prometheus 1.x Jakarta servlet exporter (`prometheus-metrics-exporter-servlet-jakarta`)
   and Dropwizard bridge (`prometheus-metrics-instrumentation-dropwizard`)
-- Dropwizard Jakarta metrics servlets
+- Dropwizard Jakarta metrics servlets, and Jackson's `jackson-datatype-jdk8`, for the health check endpoint
 - Ktor server CIO (`ktor-server-cio`)
 - Zipkin OkHttp sender
 
@@ -552,7 +552,8 @@ it reports a check that fails with an exception — one that throws, or returns 
 object. Dropwizard's `HealthCheckServlet` would otherwise send the exception's class, message, every stack frame and
 each cause. The check's own `details`, and its `duration` and `timestamp`, are kept. A healthy result, and one a
 check reported unhealthy with its own message (`Result.unhealthy("disk 97% full")`), are sent as they are, and the
-response is still a 500 while any check is unhealthy. For a check that throws an `SQLException`, the entry changes
+response is still a 500 while any check is unhealthy. The details can hold any value Jackson writes, and an `Optional`,
+which is written as its value, or as `null` when empty. For a check that throws an `SQLException`, the entry changes
 from
 
 ```json

@@ -2,6 +2,8 @@ description = "Prometheus metrics and monitoring utilities"
 
 dependencies {
     implementation(libs.kotlin.logging)
+    // kotlin-logging fails without SLF4J, which it leaves to its users. An app adds a provider to see the logs.
+    runtimeOnly(libs.slf4j.api)
 
     api(libs.prometheus.metrics.core)
     // SystemMetrics registers its JVM and process collectors internally; none of its types is in the public API.

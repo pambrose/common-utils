@@ -13,7 +13,8 @@ on:
     - cron: '41 6 * * 1'
   workflow_dispatch:
 
-# The repository's default workflow token is write-scoped; this build only needs to read the checkout.
+# This build only needs to read the checkout. The repository's default workflow token is read-only too, but that is a
+# setting outside the repository, so it is declared here.
 permissions:
   contents: read
 
@@ -70,15 +71,16 @@ jobs:
       # Rendering the javadoc jars' Dokka HTML takes over a minute, so pull requests skip it and publish empty javadoc
       # jars: the KDocs workflow already runs Dokka over every module for each pull request, and pushes to develop
       # and master build the javadoc jars in full. The runner's GITHUB_EVENT_NAME decides it, rather than a ${{ }}
-      # expression in the script, which zizmor's template-injection audit flags whatever it expands to.
+      # expression in the script, which zizmor's template-injection audit flags, whatever it expands to, at its
+      # pedantic and auditor personas.
       - name: Publish to the local Maven repository
         run: |
           skip_dokka=()
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then skip_dokka=(-x dokkaGeneratePublicationHtml); fi
           ./gradlew publishToMavenLocal -PpublishedTargetsOnly "${skip_dokka[@]}"
 
-      # A separate consumer build (smoke-test/) resolves what the step above published, through the BOM and the Gradle
-      # module metadata, compiles against it for jvm and js, and loads a class from every JVM module.
+      # A separate consumer build (smoke-test/) resolves what the step above published, through the BOM, compiles against
+      # it for jvm and js, and runs each module on its own, from its Gradle module metadata and from its POM.
       - name: Smoke-test the published artifacts
         run: ./gradlew -p smoke-test smokeTest
 

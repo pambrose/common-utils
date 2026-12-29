@@ -1,4 +1,4 @@
-.PHONY: default help clean stop build lint detekt zizmor actionlint smoke-test ci refresh tests test-jdks tree depends \
+.PHONY: default help clean stop build lint detekt zizmor actionlint advisories smoke-test ci refresh tests test-jdks tree depends \
 	versions versions-all kdocs \
 	coverage coverage-html coverage-xml coverage-log coverage-verify coverage-open coverage-packages \
 	coverage-modules coverage-clean mutation abi-check abi-update \
@@ -41,10 +41,10 @@ RELEASE_VERSION_FILES := README.md llms.txt
 RELEASE_REQUIRED_JOBS := test.yml/test;test.yml/native-apple;test.yml/native-windows;kdocs.yml/kdocs;zizmor.yml/zizmor;actionlint.yml/actionlint
 # The files release-review shows the changes to: what runs when this host builds, tests or publishes (the Makefile, the
 # Gradle scripts in either language, any buildSrc or included build-logic build, the wrapper, catalog and properties,
-# and the JS toolchain's lockfiles), and the workflows whose checks vouch for a commit. make tests also runs every test
-# and the code they test, so these are only where to look first.
+# the JS toolchain's lockfiles, and scripts/), and the workflows whose checks vouch for a commit. make tests also runs
+# every test and the code they test, so these are only where to look first.
 RELEASE_REVIEW_PATHS := Makefile '*.gradle' '*.gradle.kts' buildSrc build-logic gradle gradle.properties \
-	'*/gradle.properties' gradlew gradlew.bat kotlin-js-store .github
+	'*/gradle.properties' gradlew gradlew.bat kotlin-js-store scripts .github
 # The JDKs `make test-jdks` runs the JVM tests on, besides the 17 toolchain that compiles them. Keep it in step with the
 # Weekly workflow's newer-jdk matrix.
 TEST_JDKS := 21 25
@@ -167,10 +167,19 @@ actionlint: ## Check the GitHub Actions workflows with actionlint (and shellchec
 	@command -v go >/dev/null 2>&1 || { echo "ERROR: Go is not installed (brew install go)" >&2; exit 1; }
 	go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
+# Reads the advisories each dependency's own project has published on GitHub, which GitHub's advisory database, and so
+# Dependabot, the dependency review and release-check's alert check, can lack: it had none of the 37 that cover the
+# Netty grpc-utils 6.1.0 brings. It runs Gradle, and so the checkout's build scripts, which is why make release runs it
+# after release-review rather than inside release-check. It needs a logged-in gh.
+advisories: ## Check the shipped dependencies against the advisories in their projects' own repositories
+	@deps=$$(./gradlew -q shippedDependencies) || exit 1; \
+	printf '%s\n' "$$deps" | python3 scripts/check-advisories.py
+
 # Publishes what a release publishes (PUBLISHED_TARGETS_ONLY) to build/ci-m2 rather than ~/.m2, so it never shadows
 # released artifacts for other local builds, and skips the javadoc jars' Dokka HTML, as a pull request's run does. Then
-# the smoke-test/ consumer build resolves them from there, compiles against them for jvm and js, and loads a class from
-# every JVM module. It never falls back to Maven Central for this repository's own artifacts.
+# the smoke-test/ consumer build resolves them from there, compiles against them for jvm and js, and runs each module on
+# its own, from its Gradle module metadata and from its POM. It never falls back to Maven Central for this repository's
+# own artifacts.
 smoke-test: ## Publish locally (to build/ci-m2) and build and run the smoke-test consumer against it
 	./gradlew publishToMavenLocal $(PUBLISHED_TARGETS_ONLY) -x dokkaGeneratePublicationHtml \
 		-Dmaven.repo.local=$(CURDIR)/build/ci-m2
@@ -377,8 +386,8 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 	done
 	@echo "Ready to release $(VERSION) from $$(git rev-parse --short $(RELEASE_SHA))"
 
-# Asks before make tests runs the release's code on this host, whose keychain holds the signing and Maven Central
-# secrets; make release runs it between release-check and make tests. It lists every commit since the previous release
+# Asks before make advisories and make tests run the release's code on this host, whose keychain holds the signing and
+# Maven Central secrets; make release runs it after release-check. It lists every commit since the previous release
 # (CHANGELOG.md's section below VERSION's, as release-check reads it) with the merged pull request it came from, and
 # the RELEASE_REVIEW_PATHS files they change. A stolen GitHub token could merge a pull request of its own, so stop at a
 # commit you didn't make or mean to merge. A token can also edit CHANGELOG.md and create a tag (the tag ruleset blocks
@@ -390,7 +399,7 @@ release-check: _require-version _check-gpg-env _check-maven-central-env ## Fail 
 # disguise itself with a C1 control, a bidirectional override or a zero-width character, and the count after the list
 # shows if a line went missing. This runs from the checkout's own Makefile, which those commits
 # could have changed as well, so a make release that never stops here is a reason to stop too.
-release-review: _require-version ## List the commits since the last release and ask before make tests runs them
+release-review: _require-version ## List the commits since the last release and ask before make release runs them
 	@$(read_prev_release) \
 	code=$$(curl -sI -o /dev/null -w '%{http_code}' "$(MAVEN_CENTRAL_URL)/core-utils/$$prev/core-utils-$$prev.pom"); \
 	[ "$$code" = 200 ] || { echo "ERROR: $$prev, the release before $(VERSION) in CHANGELOG.md, is not on Maven Central (HTTP $$code)" >&2; exit 1; }; \
@@ -404,7 +413,7 @@ release-review: _require-version ## List the commits since the last release and 
 	merged=$$(gh api "repos/{owner}/{repo}/compare/$$base...$(RELEASE_SHA)?per_page=100" --paginate \
 		--jq '.commits[] | select(.commit.verification.verified and .committer.login == "web-flow") | .sha') \
 		|| { echo "ERROR: could not compare $$prev with HEAD on GitHub; is gh logged in?" >&2; exit 1; }; \
-	echo "make tests runs these on this host next. The commits since $$prev ($$(git log -1 --format='%h, %cs' "$$base")), the previous release:"; \
+	echo "make advisories and make tests run these on this host next. The commits since $$prev ($$(git log -1 --format='%h, %cs' "$$base")), the previous release:"; \
 	count=0; \
 	for sha in $$(git rev-list --reverse "$$base..$(RELEASE_SHA)"); do \
 		count=$$((count + 1)); \
@@ -424,9 +433,9 @@ release-review: _require-version ## List the commits since the last release and 
 	echo; echo "The build and CI files they change (read one with: git diff $$prev..HEAD -- <file>):"; \
 	if [ -n "$$files" ]; then printf '%s\n' "$$files" | sed 's/^/ /'; else echo "  none"; fi; \
 	echo "Every file:$$(git diff --shortstat "$$base..$(RELEASE_SHA)")"; \
-	echo; echo "make tests reads no keychain entry, so deny any keychain prompt while it runs."; \
+	echo; echo "make tests reads no keychain entry, and make advisories only gh's token, so deny any other keychain prompt while they run."; \
 	printf 'Did you make, or mean to merge, every commit above? [y/N] ' && read ans && [ "$$ans" = "y" ] \
-		|| { echo "Stopped before make tests; nothing was built or published."; exit 1; }
+		|| { echo "Stopped before make advisories; nothing was built or published."; exit 1; }
 
 _confirm-release:
 	@echo "About to publish $(VERSION) from $$(git rev-parse --short $(RELEASE_SHA)) to Maven Central. A Maven Central release can't be removed."
@@ -435,8 +444,9 @@ _confirm-release:
 	@printf 'Continue? [y/N] ' && read ans && [ "$$ans" = "y" ] || { echo "Nothing published."; exit 1; }
 
 # Each step runs only if the one before it passed, so nothing is published until the checkout passes release-check and
-# make tests, which reruns every check task (lint, ABI, the tests of this host's targets and the coverage floors), and
-# make tests runs only once release-review has shown what changed since the previous release and you've said yes. Every
+# make tests, which reruns every check task (lint, ABI, the tests of this host's targets and the coverage floors).
+# make advisories and make tests run only once release-review has shown what changed since the previous release and
+# you've said yes. Every
 # step inherits this run's exported RELEASE_SHA, so publishing, tagging and promoting stop if HEAD has moved off the
 # commit release-check verified, or the working tree has changed, since. release-tag then tags that commit as VERSION
 # and pushes the tag, if a GitHub release created first hasn't already, and release-promote fast-forwards master to
@@ -445,6 +455,7 @@ _confirm-release:
 release: ## Gate, test, then publish VERSION to Maven Central (asks first), tag it and fast-forward master to it
 	$(MAKE) release-check
 	@$(MAKE) --no-print-directory release-review
+	$(MAKE) advisories
 	$(MAKE) tests
 	@$(MAKE) --no-print-directory _confirm-release
 	$(MAKE) publish-maven-central

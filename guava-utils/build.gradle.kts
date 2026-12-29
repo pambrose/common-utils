@@ -4,6 +4,8 @@ dependencies {
     api(libs.guava)
     // KLogger is a parameter of the public Service.genericServiceListener.
     api(libs.kotlin.logging)
+    // kotlin-logging fails without SLF4J, which it leaves to its users. An app adds a provider to see the logs.
+    runtimeOnly(libs.slf4j.api)
 
     implementation(libs.kotlinx.coroutines)
 

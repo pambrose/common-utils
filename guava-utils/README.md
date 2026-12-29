@@ -326,7 +326,8 @@ This module depends on:
 
 - Kotlin Standard Library
 - Google Guava, an `api` dependency
-- kotlin-logging, an `api` dependency, since `genericServiceListener` takes a `KLogger`
+- kotlin-logging, an `api` dependency, since `genericServiceListener` takes a `KLogger`, and `slf4j-api`, which it
+  needs, at runtime. To see the logs, add an SLF4J provider such as Logback to your application
 - kotlinx-coroutines, internally
 - Not core-utils: depend on it yourself to use it
 

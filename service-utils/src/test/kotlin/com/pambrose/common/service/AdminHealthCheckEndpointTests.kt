@@ -32,6 +32,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
+import java.util.Optional
 import java.util.SortedMap
 import java.util.concurrent.CountDownLatch
 
@@ -194,6 +195,7 @@ class AdminHealthCheckEndpointTests : StringSpec() {
     redactionTests()
     failureLoggingTests()
     fullOutputTests()
+    optionalDetailTests()
     serviceStateLoggingTests()
   }
 
@@ -264,6 +266,40 @@ class AdminHealthCheckEndpointTests : StringSpec() {
           error["message"].asText() shouldBe HEALTH_SECRET
           error["stack"].isEmpty shouldBe false
           error["cause"]["message"].asText() shouldBe HEALTH_SECRET_CAUSE
+        }
+      }
+    }
+  }
+
+  // Jackson 2.16 and later refuse to write an Optional without the jdk8 module, which cuts the response off (Jetty) or
+  // turns it into an empty 500 (Ktor), so a healthy service would look down.
+  private fun optionalDetailTests() {
+    HealthVariant.entries.forEach { variant ->
+      [false, true].forEach { fullHealthOutput ->
+        val output = if (fullHealthOutput) "full" else "built-in"
+        "the $variant $output /healthcheck writes the Optional details of a healthy check" {
+          variant.newService(fullHealthOutput).use { service ->
+            (service as CheckHost).registerCheck(
+              "replica_check",
+              healthCheck {
+                Result
+                  .builder()
+                  .healthy()
+                  .withDetail("replica", Optional.of("r1"))
+                  .withDetail("standby", Optional.empty<String>())
+                  .build()
+              },
+            )
+            service.startSync()
+
+            val response = httpGet(service.adminPort, "/healthcheck")
+            withClue(response.body()) { response.statusCode() shouldBe 200 }
+            val json = ObjectMapper().readTree(response.body())
+            json["replica_check"]["replica"].asText() shouldBe "r1"
+            json["replica_check"]["standby"].isNull shouldBe true
+            // A check that sorts after it, which a response cut off at the Optional would lose.
+            json["thread_deadlock"]["healthy"].asBoolean() shouldBe true
+          }
         }
       }
     }
