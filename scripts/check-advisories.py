@@ -182,7 +182,9 @@ def main():
     for advisory, coordinates, modules in found:
         print(f"  {coordinates}: {advisory['ghsa_id']} ({advisory['severity']}) {advisory['summary']}")
         print(f"    {advisory['html_url']} [{', '.join(modules)}]")
-    total = f"{len(shipped)} dependencies against {len(repositories)} projects' advisories"
+    # The number read shows that GitHub returned the listings, and not empty ones.
+    read = sum(map(len, published.values()))
+    total = f"{len(shipped)} dependencies against {read} advisories from {len(repositories)} repositories"
     print(f"Checked {total}: {len({a['ghsa_id'] for a, _, _ in found}) or 'no'} advisories apply")
     return 1 if found else 0
 
