@@ -395,7 +395,7 @@ named may have newer ones, as OpenTelemetry 1.67.0 and lz4 1.11.4 did.
 - `toolSubstitutions`, applied the same way, replaces a module that has no fixed release under its own coordinates
   with a catalog library: the Analysis API's `org.lz4:lz4-java` 1.7.1 becomes `at.yawk.lz4:lz4-java`, where the
   project moved (org.lz4's last release, 1.8.1, only relocates there). A constraint can't do it, since no org.lz4
-  version is free of the advisories. `toolConstraints` lists it too, for an Analysis API that asks for `at.yawk.lz4`.
+  version is free of the advisories. The replacement is constrained too, for an Analysis API that asks for it by name.
 
 The submitted graph puts every configuration of the build in one manifest, which GitHub names `settings.gradle.kts`,
 so that is the file an alert or the review names whichever project resolved the package; `./gradlew
@@ -491,8 +491,8 @@ against the 2.0.81.Final that grpc 1.86.0 still names), so don't move it back to
 time to bring the two together again.
 
 No module uses Netty itself either, beyond the TLS types in grpc-netty's API, but grpc-utils declares it: grpc 1.86.0
-brings 4.2.17.Final, and Netty's own repository lists 37 advisories that cover it, one of them critical. The catalog's
-`netty` raises it through the three Netty modules grpc-netty's POM declares, in the same scopes, and those bring every
+brings 4.2.17.Final, which advisories in Netty's own repository cover, one of them critical. The catalog's `netty`
+raises it through the three Netty modules grpc-netty's POM declares, in the same scopes, and those bring every
 other Netty module at their own version. Check that list when grpc changes, stay on the Netty line grpc is built
 against, and drop the declarations once grpc brings the catalog's version or later. grpc-utils raises the Guava that
 grpc-stub brings the same way.
@@ -510,9 +510,8 @@ imported in a published POM does not reach a Maven 3 consumer's transitive depen
 the nearer. Maven does not align Jackson's modules the way Gradle does from Jackson's module metadata, so email-utils
 lists every Jackson module Resend uses; check that list when Resend changes. service-utils also uses
 `jackson-datatype-jdk8`, since Jackson from 2.16 refuses to write an `Optional` without it, and a health check's details
-can hold one, which the 2.12.7 that Metrics brings wrote. Once Resend and Metrics bring a Jackson
-that no advisory affects, Jackson's own repository advisories included, the declarations can go. email-utils raises
-Resend's JSON-java (`org.json:json` 20250517, GHSA-ghc9-756g-vrcv) to the catalog's `orgJson` the same way. A
+can hold one, which the 2.12.7 that Metrics brings wrote. Once Resend and Metrics bring the catalog's version or later,
+the declarations can go. email-utils raises Resend's JSON-java (`org.json:json` 20250517, GHSA-ghc9-756g-vrcv) to the catalog's `orgJson` the same way. A
 build-only tool's vulnerable dependencies are raised separately, Dokka's Jackson to the same catalog version, so rerun
 `./gradlew :dokkaGenerate` on a Jackson bump; see the Dependencies workflow notes.
 

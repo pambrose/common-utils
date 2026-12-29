@@ -180,16 +180,7 @@ class ResendServiceTests : StringSpec() {
 
       val events =
         capturingEmailLogs { logs ->
-          val thrown =
-            shouldThrow<ResendException> {
-              ResendService("test-api-key").sendEmail(
-                from = Email("from@example.com"),
-                to = [Email("to@example.com")],
-                subject = "Subj",
-                html = "<p>x</p>",
-              )
-            }
-          thrown.message shouldBe "send failed"
+          shouldThrow<ResendException> { sendTestEmail() }.message shouldBe "send failed"
           logs()
         }
 
@@ -197,12 +188,9 @@ class ResendServiceTests : StringSpec() {
     }
   }
 
-  // Runs block with the SDK's real emails service sending to a loopback server that answers every POST with a 200 and
-  // body, and returns how many requests the server got.
-  private fun requestsAnsweredWith(
-    body: String,
-    block: () -> Unit,
-  ): Int {
+  // What sendEmail logs when it sends one email, through the SDK's real emails service, to a loopback server that
+  // answers with a 200 and body.
+  private fun eventsForReply(body: String): List<ILoggingEvent> {
     val requests = AtomicInt(0)
     val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
     server.createContext("/emails") { exchange ->
@@ -216,17 +204,20 @@ class ResendServiceTests : StringSpec() {
       }
     }
     server.start()
-    try {
+    return try {
       // Built before the constructor is mocked, so this one is real.
       val realEmails =
         Resend.builder().apiKey("test-api-key").baseUrl("http://127.0.0.1:${server.address.port}").build().emails()
       mockkConstructor(Resend::class)
       every { anyConstructed<Resend>().emails() } returns realEmails
-      block()
+      capturingEmailLogs { logs ->
+        sendTestEmail()
+        requests.load() shouldBe 1
+        logs()
+      }
     } finally {
       server.stop(0)
     }
-    return requests.load()
   }
 
   private fun sendTestEmail() =
@@ -248,13 +239,7 @@ class ResendServiceTests : StringSpec() {
       "{}" to "an object without an id",
     ).forEach { (body, description) ->
       "sendEmail treats a 200 with $description as sent, and logs that it has no message id" {
-        val events =
-          capturingEmailLogs { logs ->
-            requestsAnsweredWith(body) { sendTestEmail() } shouldBe 1
-            logs()
-          }
-
-        events.map { it.level to it.formattedMessage } shouldBe
+        eventsForReply(body).map { it.level to it.formattedMessage } shouldBe
           [
             Level.WARN to
               "Sent email to 1 to, 0 cc, and 0 bcc recipients, but Resend's reply holds no message id",
@@ -263,13 +248,8 @@ class ResendServiceTests : StringSpec() {
     }
 
     "sendEmail logs the message id the real SDK reads from the reply" {
-      val events =
-        capturingEmailLogs { logs ->
-          requestsAnsweredWith("""{"id":"id-789"}""") { sendTestEmail() } shouldBe 1
-          logs()
-        }
-
-      events.single().formattedMessage shouldBe "Sent email [id-789] to 1 to, 0 cc, and 0 bcc recipients"
+      eventsForReply("""{"id":"id-789"}""").single().formattedMessage shouldBe
+        "Sent email [id-789] to 1 to, 0 cc, and 0 bcc recipients"
     }
   }
 }

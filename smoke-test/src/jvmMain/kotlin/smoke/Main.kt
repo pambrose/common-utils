@@ -1,6 +1,6 @@
 package smoke
 
-// Every module on one classpath, as in an application that uses them all. ModuleSmoke.kt runs each on its own.
+// Runs commonMain's code with every module on one classpath. ModuleSmoke.kt runs each module on its own.
 fun main() {
   println("common: ${commonSmoke()}")
 }

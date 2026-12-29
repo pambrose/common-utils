@@ -23,12 +23,10 @@ import jakarta.servlet.ServletContext
 
 /**
  * Gives every Dropwizard [HealthCheckServlet] that is initialized with this context a Jackson mapper that can write the
- * `Optional` values a check puts in its details, unless the context already names a mapper.
+ * `Optional` values a check puts in its details.
  *
  * By default the servlet uses a mapper without modules, and since 2.16 Jackson refuses to write an `Optional` with one.
  * The response then fails partway, so a healthy service looks down to its probe.
  */
-internal fun ServletContext.provideHealthCheckMapper() {
-  if (getAttribute(HealthCheckServlet.HEALTH_CHECK_MAPPER) == null)
-    setAttribute(HealthCheckServlet.HEALTH_CHECK_MAPPER, ObjectMapper().registerModule(Jdk8Module()))
-}
+internal fun ServletContext.provideHealthCheckMapper() =
+  setAttribute(HealthCheckServlet.HEALTH_CHECK_MAPPER, ObjectMapper().registerModule(Jdk8Module()))

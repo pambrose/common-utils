@@ -112,12 +112,7 @@ fun consumerClasspath(
 fun componentsOf(
     classpath: NamedDomainObjectProvider<ResolvableConfiguration>,
 ): Provider<Set<ResolvedComponentResult>> =
-    classpath.flatMap { it.incoming.resolutionResult.rootComponent }.map { root ->
-        generateSequence(setOf(root)) { found ->
-            (found + found.flatMap { it.dependencies }.filterIsInstance<ResolvedDependencyResult>().map { it.selected })
-                .takeIf { it.size > found.size }
-        }.last()
-    }
+    classpath.map { it.incoming.resolutionResult.allComponents }
 
 // Components as group:module to version, without the -jvm that a POM names a KMP library's artifact by.
 fun versions(components: Iterable<ResolvedComponentResult>): Map<String, String> =
@@ -130,7 +125,8 @@ val launcher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVers
 
 val moduleTasks =
     (jvmModules + kmpModules).flatMap { module ->
-        val (metadata, pom) = listOf(false, true).map { consumerClasspath(module, fromPom = it) }
+        val metadata = consumerClasspath(module, fromPom = false)
+        val pom = consumerClasspath(module, fromPom = true)
         val runs =
             listOf("Metadata" to metadata, "Pom" to pom).map { (source, classpath) ->
                 tasks.register<JavaExec>("run$source-$module") {

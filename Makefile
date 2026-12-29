@@ -168,8 +168,8 @@ actionlint: ## Check the GitHub Actions workflows with actionlint (and shellchec
 	go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
 # Reads the advisories each dependency's own project has published on GitHub, which GitHub's advisory database, and so
-# Dependabot, the dependency review and release-check's alert check, can lack: it had none of the 37 that cover the
-# Netty grpc-utils 6.1.0 brings. It runs Gradle, and so the checkout's build scripts, which is why make release runs it
+# Dependabot, the dependency review and release-check's alert check, can lack (AGENTS.md's
+# Dependencies workflow notes). It runs Gradle, and so the checkout's build scripts, which is why make release runs it
 # after release-review rather than inside release-check. It needs a logged-in gh.
 advisories: ## Check the shipped dependencies against the advisories in their projects' own repositories
 	@deps=$$(./gradlew -q shippedDependencies) || exit 1; \
@@ -177,9 +177,8 @@ advisories: ## Check the shipped dependencies against the advisories in their pr
 
 # Publishes what a release publishes (PUBLISHED_TARGETS_ONLY) to build/ci-m2 rather than ~/.m2, so it never shadows
 # released artifacts for other local builds, and skips the javadoc jars' Dokka HTML, as a pull request's run does. Then
-# the smoke-test/ consumer build resolves them from there, compiles against them for jvm and js, and runs each module on
-# its own, from its Gradle module metadata and from its POM. It never falls back to Maven Central for this repository's
-# own artifacts.
+# the smoke-test/ consumer build (see its build.gradle.kts) resolves them from there. It never falls back to Maven
+# Central for this repository's own artifacts.
 smoke-test: ## Publish locally (to build/ci-m2) and build and run the smoke-test consumer against it
 	./gradlew publishToMavenLocal $(PUBLISHED_TARGETS_ONLY) -x dokkaGeneratePublicationHtml \
 		-Dmaven.repo.local=$(CURDIR)/build/ci-m2

@@ -9,9 +9,9 @@ dependencies {
     // SslContextBuilder) that arrive through grpc-netty, so consumers need it on their compile classpath.
     api(libs.grpc.netty)
     // Raise the Netty that grpc-netty brings (4.2.17.Final, which a client can make run out of memory, without
-    // credentials: GHSA-whc2-39p9-7866, GHSA-2p3h-phr9-jf38 and 35 more), the way email-utils raises Resend's Jackson.
-    // These are the three Netty modules grpc-netty declares, in its scopes, and they bring every other one at their own
-    // version, for Maven consumers too.
+    // credentials; see the catalog's note on it), the way email-utils raises Resend's Jackson. These are the three
+    // Netty modules grpc-netty declares, in its scopes, and they bring every other one at their own version, for Maven
+    // consumers too.
     api(libs.netty.codec.http2)
     runtimeOnly(libs.netty.handler.proxy)
     runtimeOnly(libs.netty.transport.native.unix.common)

@@ -328,8 +328,8 @@ This module depends on:
   core-utils yourself to call it.
 - gRPC Netty, Stub and In-Process. Protobuf and the gRPC services are not included; add
   `grpc-protobuf` or `grpc-services` yourself if you use them
-- Netty 4.2.22.Final and Guava 33.8.0-jre, only to raise the versions gRPC 1.86.0 brings, which have security
-  advisories. If your build manages Netty's version, through a BOM for instance, keep it at that version or later
+- Netty and Guava, only to raise the versions gRPC brings, which have security advisories. If your build manages
+  Netty's version, through a BOM for instance, keep it at the one this module declares or later
 - Netty tcnative (BoringSSL) for TLS, with its native libraries for Linux (x86_64, aarch_64), macOS (x86_64,
   aarch_64) and Windows (x86_64) as runtime dependencies. Netty uses OpenSSL on those platforms and falls back to
   the JDK TLS provider elsewhere. Exclude `io.netty:netty-tcnative-boringssl-static` to always use the JDK provider.

@@ -23,8 +23,7 @@ opentelemetry = "1.69.0"
 # (GHSA-cmp6-m4wj-q63q and seven more). org.lz4 has no fixed release: its last, 1.8.1, only relocates to at.yawk.lz4,
 # whose 1.11.4 fixes those, but which had two more of its own (GHSA-48mj-8f7c-7qfm and GHSA-7hwq-8cqw-2vx2), fixed in
 # 1.17.1. The same API brings Guava 33.3.1-jre (GHSA-xxph-c9ww-hj94), raised to the catalog's guava, and OpenTelemetry
-# 1.41.0 (see opentelemetry above). toolConstraints raise at.yawk.lz4 too, for when the API asks for it by that name:
-# then the substitution can go. Drop the lz4 and Guava raises once the API brings the catalog's versions or later.
+# 1.41.0 (see opentelemetry above). Drop the lz4 and Guava raises once the API brings the catalog's versions or later.
 lz4 = "1.17.1"
 
 # Kotlin & kotlinx
@@ -56,7 +55,7 @@ grpc = "1.86.0"
 jakartaServlet = "6.1.0"
 jetty = "12.1.16"
 ktor = "3.6.3"
-# No module uses Netty itself, beyond the TLS types grpc-netty's API exposes. grpc 1.86.0 brings 4.2.17.Final, which 37
+# No module uses Netty itself, beyond the TLS types grpc-netty's API exposes. grpc 1.86.0 brings 4.2.17.Final, which
 # advisories in Netty's own repository cover, so grpc-utils declares grpc-netty's three Netty dependencies at this
 # version. Dependabot ignores Netty's minor and major updates (see dependabot.yml). Drop it once grpc's own is this
 # version or later.

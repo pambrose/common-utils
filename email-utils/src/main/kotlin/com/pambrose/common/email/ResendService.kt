@@ -18,7 +18,6 @@ package com.pambrose.common.email
 
 import com.resend.Resend
 import com.resend.services.emails.model.CreateEmailOptions
-import com.resend.services.emails.model.CreateEmailResponse
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 
 /**
@@ -71,8 +70,7 @@ class ResendService(
       }
     // The SDK returns null when the body of a 2xx reply is not a JSON object, and Resend (or a proxy in front of it) has
     // taken the email by then. Failing here would lead a caller that retries to send it twice.
-    val response: CreateEmailResponse? = emails.send(request)
-    val messageId: String? = response?.id
+    val messageId: String? = emails.send(request)?.id
     val recipients = "${to.size} to, ${cc.size} cc, and ${bcc.size} bcc recipients"
 
     if (messageId != null)

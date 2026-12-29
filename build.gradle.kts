@@ -100,22 +100,21 @@ val detektConfigDir = "config/detekt"
 // 2.22.4 described above. Kotlin 2.5.0's Swift export worker, which no module runs, brings OpenTelemetry 1.41.0
 // (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx); only the KMP modules have it. Kotlin 2.5.0's Analysis API, which detekt
 // 2.0.0-alpha.8 and ktlint 2.0.0 (kotlinter 6.0.0) run on, brings the same OpenTelemetry, and Guava 33.3.1-jre
-// (GHSA-xxph-c9ww-hj94), to every module's detekt and ktlint configurations. lz4 is there for toolSubstitutions' sake.
+// (GHSA-xxph-c9ww-hj94), to every module's detekt and ktlint configurations.
 // Drop an entry once the tool's own release brings the catalog's version or later: a version that only fixes the
 // advisories named here can have newer ones (`make advisories` checks the catalog's).
 val toolConstraints = mapOf(
-    "detekt" to listOf(libs.guava, libs.lz4.java, libs.opentelemetry.api),
+    "detekt" to listOf(libs.guava, libs.opentelemetry.api),
     "dokkaHtmlGeneratorRuntime" to listOf(libs.jackson.core, libs.jackson.databind),
     "dokkaHtmlPublicationPlugin" to listOf(libs.jackson.core, libs.jackson.databind),
-    "ktlint" to listOf(libs.guava, libs.lz4.java, libs.opentelemetry.api),
+    "ktlint" to listOf(libs.guava, libs.opentelemetry.api),
     "swiftExportClasspath" to listOf(libs.opentelemetry.api),
 )
 
 // Like toolConstraints, for a module that has no fixed release under its own coordinates: each maps it to the catalog
 // library that replaces it. The same Analysis API brings org.lz4:lz4-java 1.7.1 (GHSA-cmp6-m4wj-q63q and seven more
 // advisories). The project moved to at.yawk.lz4, which declares the org.lz4 capability and fixes them all; org.lz4's
-// last release, 1.8.1, only relocates there. An Analysis API that asks for at.yawk.lz4 itself needs no substitution,
-// and gets the catalog's version from toolConstraints.
+// last release, 1.8.1, only relocates there.
 val toolSubstitutions = mapOf(
     "detekt" to mapOf("org.lz4:lz4-java" to libs.lz4.java),
     "ktlint" to mapOf("org.lz4:lz4-java" to libs.lz4.java),
@@ -625,7 +624,7 @@ fun Project.configureDokka() {
 }
 
 // Applies toolConstraints and toolSubstitutions to each of their configurations this project has, whenever its plugin
-// creates it.
+// creates it. A replacement is constrained too, for a release of the tool that asks for it by its own coordinates.
 fun Project.raiseToolDependencies() {
     val constraintHandler = dependencies.constraints
     configurations.matching { it.name in toolConstraints || it.name in toolSubstitutions }.configureEach {
@@ -633,6 +632,7 @@ fun Project.raiseToolDependencies() {
         toolConstraints[configurationName].orEmpty().forEach { constraintHandler.add(configurationName, it) }
         toolSubstitutions[configurationName].orEmpty().forEach { (original, replacement) ->
             val target = replacement.get()
+            constraintHandler.add(configurationName, target)
             resolutionStrategy.dependencySubstitution {
                 substitute(module(original))
                     .using(module("${target.module}:${target.versionConstraint.requiredVersion}"))
@@ -643,20 +643,15 @@ fun Project.raiseToolDependencies() {
 }
 
 // Registers `shippedDependencies`, which prints every library the module's JVM consumers get at runtime, one
-// "<module> <group>:<artifact>:<version>" a line, for scripts/check-advisories.py (`make advisories`). The js artifacts'
-// libraries come from the same projects at the same versions, so they are not listed.
+// "<module> <group>:<artifact>:<version>" a line, for scripts/check-advisories.py (`make advisories`). The js
+// artifacts' libraries come from the same projects at the same versions, so they are not listed.
 fun Project.registerShippedDependencies(isKmp: Boolean) {
     val moduleName = name
     tasks.register("shippedDependencies") {
         val classpath = configurations.named(if (isKmp) "jvmRuntimeClasspath" else "runtimeClasspath")
-        val lines = classpath.flatMap { it.incoming.resolutionResult.rootComponent }.map { root ->
-            val found = linkedSetOf(root)
-            val pending = ArrayDeque(found)
-            while (pending.isNotEmpty())
-                pending.removeFirst().dependencies.filterIsInstance<ResolvedDependencyResult>()
-                    .map { it.selected }
-                    .filterTo(pending) { found.add(it) }
-            found.mapNotNull { it.id as? ModuleComponentIdentifier }
+        val lines = classpath.map { configuration ->
+            configuration.incoming.resolutionResult.allComponents
+                .mapNotNull { it.id as? ModuleComponentIdentifier }
                 .map { "$moduleName ${it.group}:${it.module}:${it.version}" }
                 .sorted()
         }
@@ -665,13 +660,20 @@ fun Project.registerShippedDependencies(isKmp: Boolean) {
 }
 
 // The root project's `shippedDependencies` adds the libraries the build raises for its own tools: they ship to no one,
-// but an advisory can cover the version they were raised to.
+// but an advisory can cover the version they were raised to. Reading the build classpath's constraints also lists the
+// Kotlin libraries that Gradle itself constrains there.
 tasks.register("shippedDependencies") {
-    val raised =
-        (toolConstraints.values.flatten() + toolSubstitutions.values.flatMap { it.values } + libs.freemarker)
-            .map { "build ${it.get()}" }
-            .distinct()
-    doLast { raised.forEach(::println) }
+    val buildClasspath = buildscript.configurations.getByName("classpath")
+    val constrained = buildClasspath.dependencyConstraints.map { it.module }.toSet()
+    val raisedForBuild =
+        buildClasspath.incoming.resolutionResult.allComponents
+            .mapNotNull { it.id as? ModuleComponentIdentifier }
+            .filter { it.moduleIdentifier in constrained }
+            .map { "${it.moduleIdentifier}:${it.version}" }
+    val raisedForTools =
+        (toolConstraints.values.flatten() + toolSubstitutions.values.flatMap { it.values }).map { "${it.get()}" }
+    val lines = (raisedForBuild + raisedForTools).distinct().map { "build $it" }
+    doLast { lines.forEach(::println) }
 }
 
 fun Project.configurePublishing(isKmp: Boolean) {

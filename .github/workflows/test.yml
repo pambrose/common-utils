@@ -79,8 +79,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then skip_dokka=(-x dokkaGeneratePublicationHtml); fi
           ./gradlew publishToMavenLocal -PpublishedTargetsOnly "${skip_dokka[@]}"
 
-      # A separate consumer build (smoke-test/) resolves what the step above published, through the BOM, compiles against
-      # it for jvm and js, and runs each module on its own, from its Gradle module metadata and from its POM.
+      # A separate consumer build of what the step above published: see smoke-test/build.gradle.kts.
       - name: Smoke-test the published artifacts
         run: ./gradlew -p smoke-test smokeTest
 

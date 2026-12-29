@@ -11,11 +11,13 @@ be done: a group missing from REPOSITORIES, or an advisory listing that GitHub d
 """
 
 import json
+import operator
 import re
 import subprocess
 import sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from itertools import chain
 
 # The GitHub repositories whose advisories cover each group, or none when the project has no repository
 # there that could publish any. A group that is missing stops the check, so a new dependency gets an entry.
@@ -83,7 +85,8 @@ REPOSITORIES = {
 IGNORED = {}
 
 DEPENDENCY = re.compile(r"^(\S+) ([^:\s]+):([^:\s]+):([^:\s]+)$")
-COMPARATOR = re.compile(r"^(<=|>=|<|>|=)?\s*(\d\S*)$")
+BOUND = re.compile(r"^(<=|>=|<|>|=)?\s*(\d\S*)$")
+COMPARISONS = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge, "=": operator.eq}
 
 
 def number(version):
@@ -92,35 +95,28 @@ def number(version):
     return tuple(parts + [0] * (6 - len(parts)))
 
 
-def in_range(version, text):
-    """Whether version is in a range such as ">= 4.2.0, < 4.2.22", or None when text is anything else.
+def read_range(text):
+    """The (operator, version) bounds of a range such as ">= 4.2.0, < 4.2.22", or None when text is anything else.
 
     Maintainers type the ranges by hand. Two upper bounds ("<= 4.2.12, <= 4.1.132") mean one per release
     line, which only a reader can tell apart, so nothing but one bound or a lower and an upper one is read.
     """
-    bounds = [COMPARATOR.match(part.strip()) for part in text.split(",")]
-    if not all(bounds) or len(bounds) > 2:
+    matches = [BOUND.match(part.strip()) for part in text.split(",")]
+    if not all(matches):
         return None
-    operators = sorted((b.group(1) or "=")[0] for b in bounds)
-    if len(bounds) == 2 and operators != ["<", ">"]:
-        return None
-    mine = number(version)
-    tests = {
-        "<": lambda other: mine < other,
-        "<=": lambda other: mine <= other,
-        ">": lambda other: mine > other,
-        ">=": lambda other: mine >= other,
-        "=": lambda other: mine == other,
-    }
-    return all(tests[b.group(1) or "="](number(b.group(2))) for b in bounds)
+    bounds = [(match.group(1) or "=", number(match.group(2))) for match in matches]
+    directions = sorted(comparison[0] for comparison, _ in bounds)
+    return bounds if len(bounds) == 1 or directions == ["<", ">"] else None
 
 
 def affected(version, vulnerability):
     """Whether version is affected, erring on the side of saying so when the advisory can't be read."""
+    mine = number(version)
     patched = re.findall(r"\d+(?:\.\d+)+", vulnerability.get("patched_versions") or "")
-    if patched and number(version) >= max(number(p) for p in patched):
+    if patched and mine >= max(map(number, patched)):
         return False
-    return in_range(version, vulnerability.get("vulnerable_version_range") or "") is not False
+    bounds = read_range(vulnerability.get("vulnerable_version_range") or "")
+    return bounds is None or all(COMPARISONS[comparison](mine, bound) for comparison, bound in bounds)
 
 
 def names(vulnerability, group, artifact):
@@ -132,13 +128,11 @@ def names(vulnerability, group, artifact):
 def advisories(repository):
     """The advisories published in repository, or None, with a message, when GitHub doesn't return them."""
     path = f"repos/{repository}/security-advisories?state=published&per_page=100"
-    result = subprocess.run(
-        ["gh", "api", path, "--paginate", "--jq", ".[]"], capture_output=True, text=True, check=False
-    )
+    result = subprocess.run(["gh", "api", path, "--paginate"], capture_output=True, text=True, check=False)
     if result.returncode != 0:
         print(f"ERROR: could not read the advisories of {repository}: {result.stderr.strip()}", file=sys.stderr)
         return None
-    return [json.loads(line) for line in result.stdout.splitlines()]
+    return json.loads(result.stdout)
 
 
 def read_dependencies(lines):
@@ -152,14 +146,20 @@ def read_dependencies(lines):
     return shipped
 
 
+def covers(advisory, group, artifact, version):
+    """Whether the advisory applies to this version of the artifact."""
+    return advisory["ghsa_id"] not in IGNORED and any(
+        names(vulnerability, group, artifact) and affected(version, vulnerability)
+        for vulnerability in advisory["vulnerabilities"]
+    )
+
+
 def find_affected(shipped, published):
     """Yield (advisory, coordinates, modules) for every advisory that covers a shipped version."""
     for (group, artifact, version), modules in sorted(shipped.items()):
-        for repository in REPOSITORIES[group]:
-            for advisory in published[repository]:
-                vulnerabilities = [v for v in advisory["vulnerabilities"] if names(v, group, artifact)]
-                if advisory["ghsa_id"] not in IGNORED and any(affected(version, v) for v in vulnerabilities):
-                    yield advisory, f"{group}:{artifact}:{version}", sorted(modules)
+        for advisory in chain.from_iterable(published[repository] for repository in REPOSITORIES[group]):
+            if covers(advisory, group, artifact, version):
+                yield advisory, f"{group}:{artifact}:{version}", sorted(modules)
 
 
 def main():
