@@ -1,8 +1,9 @@
 name: Weekly
 
-# Checks too slow, or too far from a change, to run on every pull request. A scheduled run checks master, the default
-# branch and the last release, and a failed one leaves a failed check on master's HEAD, which `make release-check`
-# refuses when it releases that commit, as it would any other. Run it by hand from the Actions tab, on any branch, too.
+# Checks too slow, too far from a change, or too dependent on what other projects publish to run on every pull
+# request. A scheduled run checks master, the default branch and the last release, and a failed one leaves a failed
+# check on master's HEAD, which `make release-check` refuses when it releases that commit, as it would any other. Run it
+# by hand from the Actions tab, on any branch, too.
 on:
   schedule:
     - cron: '53 6 * * 1'
@@ -59,6 +60,31 @@ jobs:
             **/build/test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Checks what the last release ships against the security advisories in each dependency's own repository, which
+  # GitHub's advisory database, and so Dependabot, can lack. It fails when one applies, so an advisory published since
+  # the release shows up here rather than at the next one. No pull request runs it: a new advisory would fail them all.
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Check the shipped dependencies' advisories
+        env:
+          # For gh. The advisories are public, so the workflow's read-only token is enough.
+          GH_TOKEN: ${{ github.token }}
+        run: make advisories
 
   # PIT mutation testing (`make mutation`) over the modules in mutationModuleNames. It reports and never fails on a
   # score, so the job fails only if PIT itself does; read the score in the uploaded report.

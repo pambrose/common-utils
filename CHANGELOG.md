@@ -44,7 +44,8 @@ All notable changes to Common Utils are documented in this file.
   versions. They used to load one class from each module with all of them on one classpath, which passed without the
   missing SLF4J above.
 - `make advisories` checks the shipped dependencies against the security advisories in each project's own GitHub
-  repository, which GitHub's advisory database can lack. `make release` runs it after `make release-review`.
+  repository, which GitHub's advisory database can lack. `make release` runs it after `make release-review`, and the
+  Weekly workflow runs it on `master`, so an advisory published since the last release shows up before the next one.
 - The Cleanup workflow stops when listing the workflow runs fails partway, instead of deleting from a short list.
 - Dependabot leaves Netty's minor and major version updates to a bump by hand, and kotlinx-datetime's, which holds it at
   0.8.x: consumers inherit it, and 0.9 breaks libraries built against 0.6.x.

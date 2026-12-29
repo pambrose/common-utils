@@ -34,7 +34,8 @@ Run `make help` for a self-documenting list of every target.
   check
 - `make advisories` - Check every dependency the modules ship, and the versions the build raises its own tools'
   dependencies to, against the security advisories published in each dependency's own GitHub repository; see the
-  Dependencies workflow notes below. It needs a logged-in `gh`. `make release` runs it
+  Dependencies workflow notes below. It needs a logged-in `gh`. `make release` runs it, and so does the Weekly
+  workflow
 - `make smoke-test` - Publish locally (into `build/ci-m2`, not `~/.m2`) and run the `smoke-test/` consumer build
   against it; see "Published-artifact smoke test" below
 - `make test-jdks` - Run every JVM test on JDK 21 and then 25 (the Makefile's `TEST_JDKS`, which matches the Weekly
@@ -412,8 +413,10 @@ Each module's `shippedDependencies` task prints what its JVM consumers get at ru
 `toolConstraints`, `toolSubstitutions` and the `buildscript` block; `scripts/check-advisories.py` asks GitHub for the
 advisories of each one's project. Its `REPOSITORIES` maps a group to the project's repositories, and a group that is
 missing fails the check, so a new dependency needs an entry there. Maintainers type an advisory's version range by hand,
-so one the script can't read counts as a match; put a match that doesn't apply in `IGNORED`, with the reason. No CI job
-runs it, since a newly published advisory would then fail unrelated pull requests; `make release` does.
+so one the script can't read counts as a match; put a match that doesn't apply in `IGNORED`, with the reason.
+`make release` runs it on the release commit, and `weekly.yml`'s `advisories` job on `master`, so an advisory published
+since the last release shows up between releases. That job then fails every week until a release carries the fix, or the
+`IGNORED` entry, to `master`. No pull request runs it, since a newly published advisory would fail unrelated ones.
 
 On the first pull request after the workflow arrived, master had no snapshot, so the review counted every resolved
 package as added and waited out its 5-minute `retry-on-snapshot-warnings-timeout`; once a branch's pushes submit, a
@@ -422,7 +425,8 @@ the release commit's the same way.
 
 `weekly.yml` runs on Mondays at 06:53 UTC and by hand. `newer-jdk` runs the JVM tests on JDK 21 and 25 through
 `-PtestJdk` (setup-java installs the JDK alongside 17, and setup-gradle makes it visible to Gradle's toolchain
-lookup), and `mutation` runs `./gradlew pitest` and uploads the reports, which no score threshold fails.
+lookup), `advisories` runs `make advisories` (see the Dependencies workflow notes above), and `mutation` runs
+`./gradlew pitest` and uploads the reports, which no score threshold fails.
 `test.yml` also runs on Mondays (06:41 UTC), so a runner image change that breaks the build shows up between pull
 requests. A scheduled run tests `master`, the last release, and leaves its checks on `master`'s HEAD, so if one
 fails, `make release-check` refuses to release that commit (a hotfix, or a `develop` with nothing new) until a rerun
