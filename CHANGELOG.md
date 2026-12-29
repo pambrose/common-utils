@@ -6,6 +6,14 @@ All notable changes to Common Utils are documented in this file.
 
 ### Security
 
+- grpc-utils raises the Netty its consumers get from the 4.2.17.Final that grpc 1.86.0 brings to 4.2.22.Final. Netty's
+  own repository lists 37 advisories that cover 4.2.17.Final, one critical and 15 high; GitHub's advisory database has
+  none of them, so Dependabot reports nothing. Some need no credentials: a 14-byte compressed header block, for
+  instance, made a `GrpcDsl.server` write a 10 MB line to its log, at WARNING, and 4.2.22.Final rejects it. A gRPC
+  client or server on 6.1.0 can get the fix now by declaring `io.netty:netty-codec-http2`, `netty-handler-proxy` and
+  `netty-transport-native-unix-common` 4.2.22.Final itself.
+- grpc-utils raises the Guava its consumers get from grpc-stub's 33.7.2-android to 33.8.0-jre, the version guava-utils
+  already ships (GHSA-v5x9-67m3-7m56, low severity).
 - email-utils and service-utils raise the Jackson their consumers get at runtime from 2.22.4 to 2.23.1
   (`jackson-annotations` 2.22 → 2.23). 2.22.4 is affected by four medium severity advisories: in `jackson-core`,
   CVE-2026-142547 (hash collisions between long property names read from bytes), and in `jackson-databind`,
@@ -15,8 +23,31 @@ All notable changes to Common Utils are documented in this file.
   none of the affected features, so this matters to a consumer that parses JSON with the Jackson it inherits. No
   public API changes.
 
+### Fixed
+
+- core-utils, guava-utils and prometheus-utils declare `slf4j-api` 2.0.20 at runtime, and so json-utils and grpc-utils
+  bring it too. kotlin-logging needs it but leaves it to its users, so in an application with no SLF4J of its own, the
+  first call that logs (`waitForPortAvailable`, for one) failed with
+  `NoClassDefFoundError: org/slf4j/LoggerFactory`. Seeing the logs still takes a provider, such as Logback.
+- service-utils' health check endpoint accepts a check whose `details` hold an `Optional`, and so does Dropwizard's
+  `HealthCheckServlet` when an application registers it there. Since 5.5.0 raised Jackson, which refuses an `Optional`
+  from 2.16 on, one such check broke the whole response: cut-off JSON from `GenericService` and a 500 from
+  `GenericKtorService`. A present value is written as itself and an empty one as `null`.
+- email-utils' `ResendService.sendEmail` no longer throws a `NullPointerException` when Resend accepts an email but its
+  reply can't be read. The email was sent, so a caller that retried sent it twice. It now logs a WARN saying that the
+  reply holds no message id.
+
 ### Build & tooling
 
+- `make smoke-test`, and the Test workflow's smoke test, run each module on its own, once on the classpath its Gradle
+  module metadata gives and once on its POM's, and fail when the two give a library a module declares different
+  versions. They used to load one class from each module with all of them on one classpath, which passed without the
+  missing SLF4J above.
+- `make advisories` checks the shipped dependencies against the security advisories in each project's own GitHub
+  repository, which GitHub's advisory database can lack. `make release` runs it after `make release-review`.
+- The Cleanup workflow stops when listing the workflow runs fails partway, instead of deleting from a short list.
+- Dependabot leaves Netty's minor and major version updates to a bump by hand, and kotlinx-datetime's, which holds it at
+  0.8.x: consumers inherit it, and 0.9 breaks libraries built against 0.6.x.
 - The Test workflow's local publish step decides whether to skip Dokka from the runner's `GITHUB_EVENT_NAME`, not
   from a `${{ }}` expression in its script, which zizmor's `template-injection` audit flagged at its auditor persona.
   The write permissions of the Cleanup and KDocs workflows carry comments saying what each is for.
@@ -31,9 +62,12 @@ All notable changes to Common Utils are documented in this file.
   own generator and HTML publication classpaths, from 2.22.4 to the catalog's 2.23.1 (see Security). The root project
   applies Gradle's `jvm-ecosystem` plugin, so that every Jackson module there moves together. None of it reaches a
   published module.
-- Build only: OpenTelemetry 1.68.0 → 1.69.0 and `at.yawk.lz4:lz4-java` 1.15.0 → 1.16.0, the versions the root build
-  script gives detekt, ktlint and the Swift export worker.
-- `gradle/actions/setup-gradle` and `gradle/actions/dependency-submission` 6.4.1 → 6.5.0 (CI)
+- service-utils uses `jackson-datatype-jdk8` 2.23.1 internally (see Fixed)
+- Build only: OpenTelemetry 1.68.0 → 1.69.0, which the root build script gives detekt, ktlint and the Swift export
+  worker (it fixes GHSA-rhhp-9w3f-775x), and `at.yawk.lz4:lz4-java` 1.15.0 → 1.17.1, which it gives detekt and ktlint
+  (it fixes GHSA-7hwq-8cqw-2vx2)
+- `gradle/actions/setup-gradle` and `gradle/actions/dependency-submission` 6.4.1 → 6.5.0, and
+  `actions/upload-pages-artifact` 5.0.0 → 5.0.1 (CI)
 
 ## [6.1.0] - 2026-12-20
 

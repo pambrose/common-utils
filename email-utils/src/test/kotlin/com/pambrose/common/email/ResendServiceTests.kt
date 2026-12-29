@@ -27,6 +27,7 @@ import com.resend.core.exception.ResendException
 import com.resend.services.emails.Emails
 import com.resend.services.emails.model.CreateEmailOptions
 import com.resend.services.emails.model.CreateEmailResponse
+import com.sun.net.httpserver.HttpServer
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -39,6 +40,10 @@ import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import org.slf4j.LoggerFactory
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.incrementAndFetch
 
 // Runs block with a function that snapshots the log events emitted by the email package in the meantime.
 private inline fun <T> capturingEmailLogs(block: (logs: () -> List<ILoggingEvent>) -> T): T {
@@ -55,7 +60,8 @@ private inline fun <T> capturingEmailLogs(block: (logs: () -> List<ILoggingEvent
 /**
  * Pins the request-mapping, logging and exception-propagation contract of [ResendService.sendEmail]. The
  * Resend SDK is intercepted via [mockkConstructor] (the `Resend` instance is constructed internally
- * and is not injectable), so no real API key or network is involved.
+ * and is not injectable), so no real API key or network is involved. The accepted-reply tests hand it the SDK's real
+ * emails service, pointed at a loopback server.
  */
 class ResendServiceTests : StringSpec() {
   // Stubs the SDK so that send() captures its request and returns a response with the given id.
@@ -79,6 +85,7 @@ class ResendServiceTests : StringSpec() {
 
     sendRequestTests()
     loggingTests()
+    acceptedReplyTests()
   }
 
   private fun sendRequestTests() {
@@ -173,20 +180,76 @@ class ResendServiceTests : StringSpec() {
 
       val events =
         capturingEmailLogs { logs ->
-          val thrown =
-            shouldThrow<ResendException> {
-              ResendService("test-api-key").sendEmail(
-                from = Email("from@example.com"),
-                to = [Email("to@example.com")],
-                subject = "Subj",
-                html = "<p>x</p>",
-              )
-            }
-          thrown.message shouldBe "send failed"
+          shouldThrow<ResendException> { sendTestEmail() }.message shouldBe "send failed"
           logs()
         }
 
       events.count { it.level == Level.ERROR } shouldBe 0
+    }
+  }
+
+  // What sendEmail logs when it sends one email, through the SDK's real emails service, to a loopback server that
+  // answers with a 200 and body.
+  private fun eventsForReply(body: String): List<ILoggingEvent> {
+    val requests = AtomicInt(0)
+    val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
+    server.createContext("/emails") { exchange ->
+      exchange.use {
+        requests.incrementAndFetch()
+        it.requestBody.readAllBytes()
+        val bytes = body.toByteArray()
+        // A length of -1 sends no body; 0 would mean a chunked one.
+        it.sendResponseHeaders(200, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+        it.responseBody.write(bytes)
+      }
+    }
+    server.start()
+    return try {
+      // Built before the constructor is mocked, so this one is real.
+      val realEmails =
+        Resend.builder().apiKey("test-api-key").baseUrl("http://127.0.0.1:${server.address.port}").build().emails()
+      mockkConstructor(Resend::class)
+      every { anyConstructed<Resend>().emails() } returns realEmails
+      capturingEmailLogs { logs ->
+        sendTestEmail()
+        requests.load() shouldBe 1
+        logs()
+      }
+    } finally {
+      server.stop(0)
+    }
+  }
+
+  private fun sendTestEmail() =
+    ResendService("test-api-key").sendEmail(
+      from = Email("from@example.com"),
+      to = [Email("to@example.com")],
+      subject = "Subj",
+      html = "<p>x</p>",
+    )
+
+  // The SDK returns null for all of these but the last. The email has been taken by then, so an exception would lead a
+  // caller that retries to send it twice.
+  private fun acceptedReplyTests() {
+    listOf(
+      "" to "no body",
+      "null" to "a null body",
+      "[]" to "an array",
+      "<html></html>" to "HTML",
+      "{}" to "an object without an id",
+    ).forEach { (body, description) ->
+      "sendEmail treats a 200 with $description as sent, and logs that it has no message id" {
+        eventsForReply(body).map { it.level to it.formattedMessage } shouldBe
+          [
+            Level.WARN to
+              "Sent email to 1 to, 0 cc, and 0 bcc recipients, but Resend's reply holds no message id",
+          ]
+      }
+    }
+
+    "sendEmail logs the message id the real SDK reads from the reply" {
+      eventsForReply("""{"id":"id-789"}""").single().formattedMessage shouldBe
+        "Sent email [id-789] to 1 to, 0 cc, and 0 bcc recipients"
     }
   }
 }

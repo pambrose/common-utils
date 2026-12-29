@@ -18,6 +18,8 @@ kotlin {
         jvmMain.dependencies {
             api(libs.kotlin.reflect)
             api(libs.kotlin.logging)
+            // kotlin-logging fails without SLF4J, which it leaves to its users. An app adds a provider to see the logs.
+            runtimeOnly(libs.slf4j.api)
             implementation(libs.kotlinx.serialization.json)
         }
         commonTest.dependencies {

@@ -23,6 +23,9 @@ dependencies {
     // puts Jackson on this module's compile classpath.
     implementation(libs.jackson.core)
     implementation(libs.jackson.databind)
+    // Lets /healthcheck write the Optional values in a check's details, which Jackson 2.16 and later refuse to write
+    // without it (see HealthCheckMapper.kt).
+    implementation(libs.jackson.datatype.jdk8)
     implementation(libs.bundles.ktor.server.service)
     implementation(libs.bundles.prometheus.service)
     implementation(libs.zipkin.sender.okhttp)

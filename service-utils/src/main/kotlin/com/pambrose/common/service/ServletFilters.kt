@@ -16,6 +16,7 @@
 
 package com.pambrose.common.service
 
+import io.dropwizard.metrics.servlets.HealthCheckServlet
 import jakarta.servlet.Filter
 import jakarta.servlet.FilterChain
 import jakarta.servlet.FilterConfig
@@ -45,8 +46,14 @@ internal class ServletFilters(
   // The wrappers initialized and not yet destroyed. Guarded by lock.
   private var activeWrappers = 0
 
-  /** [servlet] wrapped so that its requests pass through the filters first, or [servlet] itself when there are none. */
-  fun wrap(servlet: HttpServlet): HttpServlet = if (filters.isEmpty()) servlet else FilteredServlet(servlet, this)
+  /**
+   * [servlet] wrapped so that its requests pass through the filters first, or [servlet] itself when there are none.
+   *
+   * A [HealthCheckServlet] is wrapped even without filters. The servlet bridge gives each servlet a context of its own,
+   * so the wrapper's `init` is where that context can get the mapper of [provideHealthCheckMapper].
+   */
+  fun wrap(servlet: HttpServlet): HttpServlet =
+    if (filters.isEmpty() && servlet !is HealthCheckServlet) servlet else FilteredServlet(servlet, this)
 
   internal fun acquire(context: ServletContext) =
     synchronized(lock) {
@@ -106,6 +113,8 @@ private class FilteredServlet(
     // the wrapper, so that ktor-server-utils' servlet bridge, which logs the wrapper's name, names the servlet.
     val named = RenamedServletConfig(servlet.javaClass.name, config)
     super.init(named)
+    if (servlet is HealthCheckServlet)
+      config.servletContext.provideHealthCheckMapper()
     filters.acquire(config.servletContext)
     try {
       servlet.init(named)

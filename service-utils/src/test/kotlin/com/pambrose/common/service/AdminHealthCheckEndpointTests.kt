@@ -32,6 +32,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
+import java.util.Optional
 import java.util.SortedMap
 import java.util.concurrent.CountDownLatch
 
@@ -159,24 +160,35 @@ private val AbstractGenericService<*>.adminPort: Int
       else -> error("${this::class.simpleName} has no admin server")
     }
 
-// Starts a variant service with testChecks() registered, and runs block with its admin port.
-private inline fun <T> withTestChecks(
-  variant: HealthVariant,
-  fullHealthOutput: Boolean = false,
+// Registers checks, starts the service, runs block with its admin port, and closes the service.
+private inline fun <T> AbstractGenericService<*>.withChecks(
+  checks: Map<String, HealthCheck>,
   block: (port: Int) -> T,
 ): T =
-  variant.newService(fullHealthOutput).use { service ->
-    testChecks().forEach { (name, check) -> (service as CheckHost).registerCheck(name, check) }
+  use { service ->
+    checks.forEach { (name, check) -> (service as CheckHost).registerCheck(name, check) }
     service.startSync()
     block(service.adminPort)
   }
 
-// GETs /healthcheck, checks that it reports a failure with a 500, and returns the body.
-private fun failingHealthCheckBody(port: Int): String =
+private inline fun <T> withTestChecks(
+  variant: HealthVariant,
+  fullHealthOutput: Boolean = false,
+  block: (port: Int) -> T,
+): T = variant.newService(fullHealthOutput).withChecks(testChecks(), block)
+
+// GETs /healthcheck, checks its status, and returns the body.
+private fun healthCheckBody(
+  port: Int,
+  status: Int,
+): String =
   httpGet(port, "/healthcheck").run {
-    withClue(body()) { statusCode() shouldBe 500 }
+    withClue(body()) { statusCode() shouldBe status }
     body()
   }
+
+// The body of a /healthcheck that reports a failure, with a 500.
+private fun failingHealthCheckBody(port: Int): String = healthCheckBody(port, 500)
 
 // A service whose state changes on the calling thread, so a ServiceManager has seen the change by the time startAsync()
 // returns.
@@ -194,6 +206,7 @@ class AdminHealthCheckEndpointTests : StringSpec() {
     redactionTests()
     failureLoggingTests()
     fullOutputTests()
+    optionalDetailTests()
     serviceStateLoggingTests()
   }
 
@@ -264,6 +277,35 @@ class AdminHealthCheckEndpointTests : StringSpec() {
           error["message"].asText() shouldBe HEALTH_SECRET
           error["stack"].isEmpty shouldBe false
           error["cause"]["message"].asText() shouldBe HEALTH_SECRET_CAUSE
+        }
+      }
+    }
+  }
+
+  // Jackson 2.16 and later refuse to write an Optional without the jdk8 module, which cuts the response off (Jetty) or
+  // turns it into an empty 500 (Ktor), so a healthy service would look down.
+  private fun optionalDetailTests() {
+    val optionalDetails =
+      healthCheck {
+        Result
+          .builder()
+          .healthy()
+          .withDetail("replica", Optional.of("r1"))
+          .withDetail("standby", Optional.empty<String>())
+          .build()
+      }
+
+    HealthVariant.entries.forEach { variant ->
+      [false, true].forEach { fullHealthOutput ->
+        val output = if (fullHealthOutput) "full" else "built-in"
+        "the $variant $output /healthcheck writes the Optional details of a healthy check" {
+          variant.newService(fullHealthOutput).withChecks(mapOf("replica_check" to optionalDetails)) { port ->
+            val json = ObjectMapper().readTree(healthCheckBody(port, 200))
+            json["replica_check"]["replica"].asText() shouldBe "r1"
+            json["replica_check"]["standby"].isNull shouldBe true
+            // A check that sorts after it, which a response cut off at the Optional would lose.
+            json["thread_deadlock"]["healthy"].asBoolean() shouldBe true
+          }
         }
       }
     }

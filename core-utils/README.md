@@ -508,7 +508,9 @@ This module depends on:
 - Kotlin Standard Library
 - Kotlinx Coroutines
 - Kotlinx DateTime
-- On the JVM only: kotlin-reflect and kotlin-logging (both `api`), and Kotlinx Serialization JSON (internally)
+- On the JVM only: kotlin-reflect and kotlin-logging (both `api`), Kotlinx Serialization JSON (internally), and
+  `slf4j-api` (at runtime), which kotlin-logging needs. To see what the module logs, add an SLF4J provider such as
+  Logback to your application
 
 ## Installation
 

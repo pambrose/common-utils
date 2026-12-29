@@ -35,17 +35,24 @@ updates:
     ignore:
       # netty-tcnative tracks the version grpc-java pins for the grpc release in use (see the catalog's note on
       # it), which Dependabot can't know, so bump it by hand alongside grpc.
-      # Ignore rules also apply to security updates: a tcnative advisory still raises an alert but gets
-      # no automatic PR.
+      # The ignore rules here stop version updates only. With target-branch set, security updates don't read this entry,
+      # so a tcnative one still opens a PR, against master, to retarget (see the top of this file).
       - dependency-name: "io.netty:netty-tcnative-boringssl-static"
       # Jackson is declared only to raise the vulnerable versions Resend and Dropwizard Metrics bring (see the catalog's
-      # note on it), so it takes patches on its line but not a new minor or major version. A Jackson advisory still
-      # raises an alert; if its fix is only on a newer line, move the catalog there by hand.
+      # note on it), so it takes patches on its line but not a new minor or major version. If an advisory's fix is only
+      # on a newer line, move the catalog there by hand. Jackson publishes its advisories in its own repositories, and
+      # Dependabot raises no alert for one that GitHub's database lacks: `make advisories` reads them there.
       - dependency-name: "com.fasterxml.jackson.core:*"
         update-types:
           - "version-update:semver-minor"
           - "version-update:semver-major"
       - dependency-name: "com.fasterxml.jackson.datatype:*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
+      # Netty is declared only to raise the vulnerable version grpc brings (see the catalog's note on it), and grpc is
+      # built against one line of it, so it takes only that line's patches. `make advisories` covers it too.
+      - dependency-name: "io.netty:*"
         update-types:
           - "version-update:semver-minor"
           - "version-update:semver-major"
