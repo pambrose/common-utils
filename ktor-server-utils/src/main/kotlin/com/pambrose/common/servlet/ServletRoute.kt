@@ -77,10 +77,29 @@ private val logger = KotlinLogging.logger {}
 fun Route.servlet(
   path: String,
   servlet: HttpServlet,
+) = servlet(path, servlet, emptyMap())
+
+/**
+ * Mounts a Jakarta [HttpServlet] at the given [path] within a Ktor [Route], as [servlet] without attributes does, with
+ * [contextAttributes] set in its `ServletContext` before it is initialized.
+ *
+ * Some servlets take their configuration that way. Dropwizard's `HealthCheckServlet` and `MetricsServlet`, for example,
+ * read their registry from an attribute when they are constructed without one. Each mounted servlet has a context of
+ * its own, so an attribute given to one is not seen by another.
+ *
+ * @param path the URL path at which the servlet should be mounted
+ * @param servlet the Jakarta servlet instance to handle requests
+ * @param contextAttributes the attributes of the servlet's context, by name
+ */
+fun Route.servlet(
+  path: String,
+  servlet: HttpServlet,
+  contextAttributes: Map<String, Any>,
 ) {
   // init(ServletConfig) stores the config and then calls the no-arg init(); servlets such as
   // Dropwizard's HealthCheckServlet do their setup only in the former.
   val context = KtorServletContext()
+  contextAttributes.forEach { (name, value) -> context.setAttribute(name, value) }
   servlet.init(KtorServletConfig(servlet.javaClass.name, context))
   val name = servlet.servletConfig?.servletName ?: servlet.javaClass.name
   // Mirror a container's lifecycle: destroy the servlet when this application stops. The event bus can outlive

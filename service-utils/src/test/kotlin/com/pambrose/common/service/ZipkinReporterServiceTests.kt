@@ -19,12 +19,17 @@
 package com.pambrose.common.service
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.every
 import io.mockk.mockk
 import zipkin2.reporter.BytesMessageSender
 import zipkin2.reporter.Encoding
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 
 class ZipkinReporterServiceTests : StringSpec() {
   // A sender that records each encoded span instead of posting it to a Zipkin server.
@@ -52,6 +57,29 @@ class ZipkinReporterServiceTests : StringSpec() {
     return sent
   }
 
+  // What Zipkin's reporter logs, through java.util.logging, while block runs.
+  private fun reporterLog(block: () -> Unit): List<String> {
+    val messages = CopyOnWriteArrayList<String>()
+    val handler =
+      object : Handler() {
+        override fun publish(record: LogRecord) {
+          messages += record.message
+        }
+
+        override fun flush() = Unit
+
+        override fun close() = Unit
+      }
+    val logger = Logger.getLogger("zipkin2.reporter")
+    logger.addHandler(handler)
+    try {
+      block()
+    } finally {
+      logger.removeHandler(handler)
+    }
+    return messages
+  }
+
   init {
     "the default service name falls back to Brave's default" {
       ZipkinReporterService("http://localhost:9411/api/v2/spans").apply {
@@ -77,6 +105,17 @@ class ZipkinReporterServiceTests : StringSpec() {
 
     "a span finished just before a graceful stop is sent rather than dropped" {
       reportOneSpanAndStop(serviceName = "flushed").size shouldBe 1
+    }
+
+    // The reporter starts its flusher thread with the first span, but its close() waits for that thread either way.
+    "a service that never reported a span stops without waiting for one to be sent" {
+      reporterLog {
+        ZipkinReporterService("http://localhost:9411/api/v2/spans", "idle", recordingSender([])).apply {
+          startSync()
+          newTracing().close()
+          stopSync()
+        }
+      }.shouldBeEmpty()
     }
 
     // The reporter's flusher thread holds a batch for up to the message timeout, and close() waits only the close

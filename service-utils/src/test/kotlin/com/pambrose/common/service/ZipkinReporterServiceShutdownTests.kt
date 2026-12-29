@@ -25,6 +25,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
+import zipkin2.Span
 import zipkin2.reporter.AsyncReporter
 import zipkin2.reporter.BytesMessageSender
 import java.lang.reflect.InvocationTargetException
@@ -45,6 +46,8 @@ class ZipkinReporterServiceShutdownTests : StringSpec() {
       senderField.set(this, sender)
     }
 
+  private fun ZipkinReporterService.reportSpan() = newTracing().use { it.tracer().nextSpan().start().finish() }
+
   private fun ZipkinReporterService.invokeShutDown() {
     val shutDown = ZipkinReporterService::class.java.getDeclaredMethod("shutDown").apply { isAccessible = true }
     try {
@@ -56,23 +59,25 @@ class ZipkinReporterServiceShutdownTests : StringSpec() {
 
   init {
     "sender is closed even when reporter close throws" {
-      val mockReporter = mockk<AsyncReporter<*>>(relaxed = true)
+      val mockReporter = mockk<AsyncReporter<Span>>(relaxed = true)
       val mockSender = mockk<BytesMessageSender>(relaxed = true)
       every { mockReporter.close() } throws RuntimeException("boom")
 
-      shouldThrow<RuntimeException> { serviceWith(mockReporter, mockSender).invokeShutDown() }.message shouldBe "boom"
+      val service = serviceWith(mockReporter, mockSender).apply { reportSpan() }
+      shouldThrow<RuntimeException> { service.invokeShutDown() }.message shouldBe "boom"
 
       verify(exactly = 1) { mockReporter.close() }
       verify(exactly = 1) { mockSender.close() }
     }
 
     "shutDown flushes queued spans before closing the reporter and the sender" {
-      val mockReporter = mockk<AsyncReporter<*>>(relaxed = true)
+      val mockReporter = mockk<AsyncReporter<Span>>(relaxed = true)
       val mockSender = mockk<BytesMessageSender>(relaxed = true)
 
-      serviceWith(mockReporter, mockSender).invokeShutDown()
+      serviceWith(mockReporter, mockSender).apply { reportSpan() }.invokeShutDown()
 
       verifyOrder {
+        mockReporter.report(any())
         mockReporter.flush()
         mockReporter.close()
         mockSender.close()
@@ -80,14 +85,28 @@ class ZipkinReporterServiceShutdownTests : StringSpec() {
     }
 
     "a failing flush does not prevent the reporter and the sender from closing" {
-      val mockReporter = mockk<AsyncReporter<*>>(relaxed = true)
+      val mockReporter = mockk<AsyncReporter<Span>>(relaxed = true)
       val mockSender = mockk<BytesMessageSender>(relaxed = true)
       every { mockReporter.flush() } throws IllegalStateException("flush failed")
 
-      serviceWith(mockReporter, mockSender).invokeShutDown()
+      serviceWith(mockReporter, mockSender).apply { reportSpan() }.invokeShutDown()
 
       verify(exactly = 1) { mockReporter.close() }
       verify(exactly = 1) { mockSender.close() }
+    }
+
+    // The reporter was never closed, so given a span it would start a thread that sends to the closed sender.
+    "a span finished after a service that reported none has stopped never reaches the reporter" {
+      val mockReporter = mockk<AsyncReporter<Span>>(relaxed = true)
+      val mockSender = mockk<BytesMessageSender>(relaxed = true)
+
+      serviceWith(mockReporter, mockSender).apply {
+        invokeShutDown()
+        reportSpan()
+      }
+
+      verify(exactly = 1) { mockSender.close() }
+      verify(exactly = 0) { mockReporter.report(any()) }
     }
   }
 }

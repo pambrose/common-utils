@@ -23,12 +23,14 @@ import com.pambrose.common.dsl.GuavaDsl.toStringElements
 import com.pambrose.common.dsl.ZipkinDsl.tracing
 import com.google.common.util.concurrent.MoreExecutors
 import io.github.oshai.kotlinlogging.KotlinLogging
+import zipkin2.Span
 import zipkin2.reporter.AsyncReporter
 import zipkin2.reporter.BytesMessageSender
 import zipkin2.reporter.brave.ZipkinSpanHandler
 import zipkin2.reporter.okhttp3.OkHttpSender
 import java.net.URI
 import java.util.concurrent.TimeUnit.MILLISECONDS
+import kotlin.concurrent.atomics.AtomicReference
 
 /**
  * A Guava [GenericIdleService] that manages a Zipkin span reporter lifecycle.
@@ -66,7 +68,12 @@ class ZipkinReporterService internal constructor(
   // close timeout (1 second by default) for that thread. A shorter message timeout lets the final batch go out
   // before close() gives up, without making shutdown any slower.
   private val reporter = AsyncReporter.builder(sender).messageTimeout(MESSAGE_TIMEOUT_MILLIS, MILLISECONDS).build()
-  private val handler = ZipkinSpanHandler.create(reporter)
+  private val handler = ZipkinSpanHandler.create(::report)
+
+  // The reporter starts its flusher thread with the first span, but close() waits for that thread to finish whether or
+  // not it ever started: a service that reported nothing would spend the whole close timeout there, and log that it
+  // timed out waiting for spans. Until a span arrives the reporter holds nothing to close, so shutDown() skips it.
+  private val reporting = AtomicReference(Reporting.IDLE)
 
   // Only the redacted form is kept; the sender has the full URL.
   private val shownUrl = redactedUrl(url)
@@ -94,15 +101,26 @@ class ZipkinReporterService internal constructor(
   }
 
   override fun shutDown() {
-    sender.use { sender ->
-      // close() drops the spans still queued, so send them first. flush() already swallows send failures, and a
-      // flush that throws anyway must not stop the reporter and sender from closing.
-      val _ = runCatching { reporter.flush() }
-      reporter.close()
+    sender.use {
+      if (!reporting.compareAndSet(Reporting.IDLE, Reporting.STOPPED)) {
+        // close() drops the spans still queued, so send them first. flush() already swallows send failures, and a
+        // flush that throws anyway must not stop the reporter and sender from closing.
+        val _ = runCatching { reporter.flush() }
+        reporter.close()
+      }
     }
   }
 
+  // Passes a span to the reporter, unless the service stopped before the first one: the reporter is then still open,
+  // and would start its thread for a sender that is closed. One that reported before it stopped drops spans itself.
+  private fun report(span: Span) {
+    if (reporting.compareAndSet(Reporting.IDLE, Reporting.ACTIVE) || reporting.load() == Reporting.ACTIVE)
+      reporter.report(span)
+  }
+
   override fun toString() = toStringElements { add("url", shownUrl) }
+
+  private enum class Reporting { IDLE, ACTIVE, STOPPED }
 
   private companion object {
     private val logger = KotlinLogging.logger {}

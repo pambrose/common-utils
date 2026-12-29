@@ -4,6 +4,9 @@ name: Weekly
 # request. A scheduled run checks master, the default branch and the last release, and a failed one leaves a failed
 # check on master's HEAD, which `make release-check` refuses when it releases that commit, as it would any other. Run it
 # by hand from the Actions tab, on any branch, too.
+#
+# These jobs only read the Gradle caches that other workflows save (see test.yml). GitHub deletes a cache that goes
+# unused for 7 days, so one saved here would be gone, or about to go, by the next run.
 on:
   schedule:
     - cron: '53 6 * * 1'
@@ -43,6 +46,8 @@ jobs:
             17
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
 
       # The JVM modules' `test` and the KMP modules' `jvmTest`.
       - name: Run the JVM tests on JDK ${{ matrix.jdk }}
@@ -79,6 +84,8 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
 
       - name: Check the shipped dependencies' advisories
         env:
@@ -103,6 +110,8 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
 
       - name: Run PIT mutation testing
         run: ./gradlew pitest

@@ -20,7 +20,8 @@ Each helper exists on both `ApplicationCall` and `RoutingContext`, so it works w
 
 ### Servlet Bridge
 
-- **`Route.servlet(path, servlet)`**: mounts a Jakarta `HttpServlet` inside a Ktor route
+- **`Route.servlet(path, servlet)`**: mounts a Jakarta `HttpServlet` inside a Ktor route, with an overload that takes
+  the attributes of its `ServletContext`
 
 ## Usage Examples
 
@@ -157,6 +158,9 @@ The servlet's `destroy()` is called when the application stops.
   servlets that do their setup in `init(ServletConfig)` rather than the no-arg `init()` work. Its
   `ServletContext` supports attributes and logging and reports no init parameters, resources or dispatchers;
   container features such as dynamic registration and sessions throw `UnsupportedOperationException`.
+- **Context attributes:** each mounted servlet has a `ServletContext` of its own. The overload with
+  `contextAttributes` sets attributes in it before the servlet is initialized, for servlets that take their
+  configuration that way, as Dropwizard's `MetricsServlet()` does.
 - **Supported:** `sendError` and `sendRedirect`, so an unsupported HTTP method gets `405` from `HttpServlet`'s
   defaults. Also request attributes, and `getPathInfo()`, which is always `null`.
 - **Committed responses:** as Servlet 6.1 defines, `flushBuffer`, `sendError` and `sendRedirect` commit the
@@ -198,7 +202,9 @@ import com.pambrose.common.servlet.servlet
 import io.ktor.server.routing.routing
 
 routing {
-  servlet("/metrics", MetricsServlet())
+  servlet("/metrics", MetricsServlet(registry))
+  // Or through the servlet's context:
+  servlet("/more-metrics", MetricsServlet(), mapOf(MetricsServlet.METRICS_REGISTRY to registry))
 }
 ```
 
@@ -232,13 +238,14 @@ dependencies {
 ### Servlet Bridge
 
 - `fun Route.servlet(path: String, servlet: HttpServlet)`
+- `fun Route.servlet(path: String, servlet: HttpServlet, contextAttributes: Map<String, Any>)`
 
 ## Dependencies
 
 This module depends on:
 
 - Kotlin Standard Library
-- kotlin-logging (`implementation`)
+- kotlin-logging (`implementation`), and `slf4j-api`, which it needs, at runtime
 - Ktor Server Core
 - Jakarta Servlet API (`compileOnlyApi` — supply it yourself if you use `Route.servlet`)
 

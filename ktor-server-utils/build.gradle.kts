@@ -8,6 +8,8 @@ dependencies {
     // Declared directly rather than inherited: this module used none of core-utils' own code, but reached
     // kotlin-logging through core-utils' `api` export. Dropping core-utils without this breaks the build.
     implementation(libs.kotlin.logging)
+    // kotlin-logging needs SLF4J 2.x but leaves it to its users. Ktor brings one too, at whatever version it uses.
+    runtimeOnly(libs.slf4j.api)
 
     api(libs.ktor.server.core)
 

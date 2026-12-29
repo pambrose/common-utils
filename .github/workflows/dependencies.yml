@@ -38,6 +38,8 @@ jobs:
         uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           dependency-graph: generate-and-upload
+          # develop saves the Gradle caches too, for the pull requests into it: see test.yml.
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
 
   # Submits the saved graph with a write token and runs nothing from the checkout. A pull request from a fork can
   # never get a write token, so for one this is skipped and the review below falls back to the declared dependencies.
@@ -54,6 +56,7 @@ jobs:
         uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           dependency-graph: download-and-submit
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
 
   # Fails a pull request that adds a dependency with a known vulnerability. The Gradle graph gives no dependency a
   # scope, which the action counts as runtime; `unknown` is listed too, so the check cannot quietly pass if GitHub

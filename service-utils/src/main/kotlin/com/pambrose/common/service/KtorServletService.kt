@@ -67,9 +67,10 @@ class KtorServletService(
     embeddedServer(CIO, port = port, host = bindAddress) {
       initKtor()
       val servletFilters = ServletFilters(filters)
+      val contextAttributes = healthCheckAttributes()
       routing {
         servletGroup.servletMap.forEach { (path, servlet) ->
-          servlet(path, servletFilters.wrap(servlet))
+          servlet(path, servletFilters.wrap(servlet), contextAttributes)
         }
       }
     }

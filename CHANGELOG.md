@@ -23,8 +23,20 @@ All notable changes to Common Utils are documented in this file.
   none of the affected features, so this matters to a consumer that parses JSON with the Jackson it inherits. No
   public API changes.
 
+### Added
+
+- ktor-server-utils' `Route.servlet` has an overload that takes `contextAttributes`, which it sets in the servlet's
+  `ServletContext` before initializing it. A servlet that reads its configuration there, such as Dropwizard's
+  `MetricsServlet()`, needed a wrapper to get it.
+
 ### Fixed
 
+- redis-utils declares `slf4j-api` 2.0.20 at runtime. Its consumers got the 1.7.36 that Jedis brings, unless something
+  else in the application asked for 2.x, and 1.7.36 finds no current logging provider, such as Logback 1.5. It then
+  discards every log line, including the errors redis-utils logs when it can't connect. exposed-utils and
+  ktor-server-utils declare it too, instead of relying on the version that Exposed and Ktor bring.
+- service-utils' `ZipkinReporterService`, and a service with Zipkin enabled, stops at once when no span was reported.
+  It used to wait a second and log "Timed out waiting for in-flight spans to send", though there were none.
 - core-utils, guava-utils and prometheus-utils declare `slf4j-api` 2.0.20 at runtime, and so json-utils and grpc-utils
   bring it too. kotlin-logging needs it but leaves it to its users, so in an application with no SLF4J of its own, the
   first call that logs (`waitForPortAvailable`, for one) failed with
@@ -39,10 +51,14 @@ All notable changes to Common Utils are documented in this file.
 
 ### Build & tooling
 
-- `make smoke-test`, and the Test workflow's smoke test, run each module on its own, once on the classpath its Gradle
-  module metadata gives and once on its POM's, and fail when the two give a library a module declares different
-  versions. They used to load one class from each module with all of them on one classpath, which passed without the
-  missing SLF4J above.
+- `make smoke-test`, and the Test workflow's smoke test, run each module on its own, once on the classpath Gradle gives
+  its consumers and once on the one Maven gives them, and fail when the two give a library a module declares different
+  versions. Maven itself resolves the POMs, a release that the build downloads, so none needs installing. They used to
+  load one class from each module with all of them on one classpath, which passed without the missing SLF4J above.
+- CI runs on `develop` save the Gradle caches, which pull requests into it then start from. Only `master` saved them, so
+  a pull request's build reused less with every change merged since the last release: just after 6.1.0 the build step
+  took 2 to 5 minutes, and a week later 7 to 12. Only `develop` saves the Kotlin/Native toolchains now, since copies that
+  served a single pull request had filled the 10 GB that GitHub keeps.
 - `make advisories` checks the shipped dependencies against the security advisories in each project's own GitHub
   repository, which GitHub's advisory database can lack. `make release` runs it after `make release-review`, and the
   Weekly workflow runs it on `master`, so an advisory published since the last release shows up before the next one.
