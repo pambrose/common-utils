@@ -84,9 +84,10 @@ All notable changes to Common Utils are documented in this file.
   the build step took 2 to 5 minutes, and a week later 7 to 12. A pull request that changed the version catalog saved
   its own copy of the Kotlin/Native toolchains, which no other run could use, and those had filled the 10 GB that GitHub
   keeps.
-- `make advisories` checks the Maven dependencies that ship against the security advisories in each project's own GitHub
-  repository, which GitHub's advisory database can lack. `make release` runs it after `make release-review`, and the
-  Weekly workflow runs it on `master`, so an advisory published since the last release shows up before the next one.
+- `make advisories` checks the Maven dependencies that ship against GitHub's advisory database and the security
+  advisories in each project's own GitHub repository, which the database can lack. It runs the `com.pambrose.advisories`
+  1.3.0 Gradle plugin. `make release` runs it after `make release-review`, and the Weekly workflow runs it on `master`,
+  so an advisory published since the last release shows up before the next one.
 - The Cleanup workflow stops when listing the workflow runs fails partway, instead of deleting from a short list.
 - Dependabot leaves Netty's minor and major version updates to a bump by hand, and kotlinx-datetime's, which holds it at
   0.8.x: consumers inherit it, and 0.9 breaks libraries built against 0.6.x.

@@ -33,9 +33,9 @@ Run `make help` for a self-documenting list of every target.
   workflows do not run locally. Up-to-date and cached task results are reused, so use `make tests` to rerun every
   check
 - `make advisories` - Check every Maven dependency the modules ship, and the versions the build raises its own Gradle
-  tools' dependencies to, against the security advisories published in each dependency's own GitHub repository; see the
-  Dependencies workflow notes below. It doesn't cover npm packages. It needs a logged-in `gh`. `make release` runs it,
-  and so does the Weekly workflow
+  tools' dependencies to, against GitHub's advisory database and the security advisories published in each dependency's
+  own GitHub repository; see the Dependencies workflow notes below. It doesn't cover npm packages. It needs a logged-in
+  `gh`. `make release` runs it, and so does the Weekly workflow
 - `make smoke-test` - Publish locally (into `build/ci-m2`, not `~/.m2`) and run the `smoke-test/` consumer build
   against it; see "Published-artifact smoke test" below
 - `make test-jdks` - Run every JVM test on JDK 21 and then 25 (the Makefile's `TEST_JDKS`, which matches the Weekly
@@ -414,13 +414,15 @@ per call) rather than fixing what one run shows.
 
 That database can lack an advisory that a project has published only in its own repository, and then nothing above
 reports it: on 2026-12-28 it had none of the four that Jackson published for 2.22.4, nor any of the 37 in Netty's
-repository that cover the 4.2.17.Final grpc-utils 6.1.0 brings. `make advisories` reads those repositories instead.
-Each module's `shippedDependencies` task prints what its JVM consumers get at runtime, and the root's the versions in
-`toolConstraints`, `toolSubstitutions` and the `buildscript` block; `scripts/check-advisories.py` asks GitHub for the
-advisories of each one's project. Its `REPOSITORIES` maps a group to the project's repositories, and a group that is
-missing fails the check, so a new dependency needs an entry there. Maintainers type an advisory's version range by hand,
-so one the script can't read counts as a match unless the shipped version is at or above the patched one; put a match
-that doesn't apply in `IGNORED`, with the reason. A dependency that fails to resolve fails the check too.
+repository that cover the 4.2.17.Final grpc-utils 6.1.0 brings. `make advisories` reads those repositories too. It runs
+the `advisories` task of the `com.pambrose.advisories` plugin (the `pambrose-gradle-plugins` repo), applied to the root
+project, which checks what every module's JVM consumers get at runtime. The root build script's `advisories` block adds
+the versions in `toolConstraints`, `toolSubstitutions` and the `buildscript` block. The plugin has the list of which
+repository publishes each library's advisories, and a library that isn't in it fails the check: add a
+`repository("group:name", "owner/repository")` line to the block. Maintainers type an advisory's version range by hand,
+so one the plugin can't read counts as a match unless the shipped version is at or above the patched one. For a match
+that doesn't apply, add `ignore("GHSA-...", "the reason")`. A low or medium advisory with no fixed version is listed and
+doesn't fail. A dependency that fails to resolve fails the check too.
 
 The check has two limits. The versions are the ones Gradle resolves, while a Maven consumer can get an older version of
 a library that no module declares: `smoke-test/build/maven-projects/<module>/classpath.txt` shows those after
@@ -432,7 +434,7 @@ and new `glob` and `minimatch` advisories come out most weeks, so Dependabot's a
 
 `make release` runs it on the release commit, and `weekly.yml`'s `advisories` job on `master`, so an advisory published
 since the last release shows up between releases. That job then fails every week until a release carries the fix, or the
-`IGNORED` entry, to `master`. No pull request runs it, since a newly published advisory would fail unrelated ones.
+`ignore` line, to `master`. No pull request runs it, since a newly published advisory would fail unrelated ones.
 
 On the first pull request after the workflow arrived, master had no snapshot, so the review counted every resolved
 package as added and waited out its 5-minute `retry-on-snapshot-warnings-timeout`; once a branch's pushes submit, a

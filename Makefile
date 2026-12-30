@@ -167,13 +167,12 @@ actionlint: ## Check the GitHub Actions workflows with actionlint (and shellchec
 	@command -v go >/dev/null 2>&1 || { echo "ERROR: Go is not installed (brew install go)" >&2; exit 1; }
 	go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
-# Reads the advisories each dependency's own project has published on GitHub, which GitHub's advisory database, and so
-# Dependabot, the dependency review and release-check's alert check, can lack (AGENTS.md's
+# Reads GitHub's advisory database, and the advisories each dependency's own project has published on GitHub, which the
+# database, and so Dependabot, the dependency review and release-check's alert check, can lack (AGENTS.md's
 # Dependencies workflow notes). It runs Gradle, and so the checkout's build scripts, which is why make release runs it
 # after release-review rather than inside release-check. It needs a logged-in gh.
-advisories: ## Check the shipped dependencies against the advisories in their projects' own repositories
-	@deps=$$(./gradlew -q shippedDependencies) || exit 1; \
-	printf '%s\n' "$$deps" | python3 scripts/check-advisories.py
+advisories: ## Check the shipped libraries against their projects' security advisories
+	./gradlew advisories
 
 # Publishes what a release publishes (PUBLISHED_TARGETS_ONLY) to build/ci-m2 rather than ~/.m2, so it never shadows
 # released artifacts for other local builds, and skips the javadoc jars' Dokka HTML, as a pull request's run does. Then

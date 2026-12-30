@@ -81,6 +81,8 @@ plugins {
     alias(libs.plugins.kover)
     alias(libs.plugins.maven.publish) apply false
     alias(libs.plugins.pitest) apply false
+    // Applied to the root project only: it checks every module (`make advisories`).
+    alias(libs.plugins.pambrose.advisories)
 }
 
 // version/group are set in gradle.properties; -PoverrideVersion overrides version
@@ -347,7 +349,6 @@ subprojects {
     configureDetekt()
     configureDokka()
     raiseToolDependencies()
-    registerShippedDependencies(isKmp)
 
     rootProject.dependencies.add("dokka", rootProject.dependencies.project(path))
     rootProject.dependencies.add("kover", rootProject.dependencies.project(path))
@@ -642,46 +643,22 @@ fun Project.raiseToolDependencies() {
     }
 }
 
-// The libraries in this resolved graph. allComponents leaves out a dependency that failed to resolve, as when Maven
-// Central answers 429, and says nothing of it, so fail instead of letting an advisory check pass on a short list.
-fun ResolutionResult.libraries(): List<ModuleComponentIdentifier> {
-    allDependencies.filterIsInstance<UnresolvedDependencyResult>().firstOrNull()?.let { throw it.failure }
-    return allComponents.mapNotNull { it.id as? ModuleComponentIdentifier }
-}
-
-// Registers `shippedDependencies`, which prints every library the module's JVM consumers get at runtime, one
-// "<module> <group>:<artifact>:<version>" a line, for scripts/check-advisories.py (`make advisories`). The versions
-// are the ones Gradle resolves: Maven takes the nearest declaration, so its users can get an older version of a library
-// that no module declares. The js artifacts' Kotlin libraries come from the same projects at the same versions, so they
-// are not listed, and neither are the npm packages those name, Ktor's ws and kotlinx-datetime's @js-joda/core: each is
-// an exact version, which only the consumer can raise (see ktor-client-utils/README.md).
-fun Project.registerShippedDependencies(isKmp: Boolean) {
-    val moduleName = name
-    tasks.register("shippedDependencies") {
-        val classpath = configurations.named(if (isKmp) "jvmRuntimeClasspath" else "runtimeClasspath")
-        val lines = classpath.map { configuration ->
-            configuration.incoming.resolutionResult.libraries()
-                .map { "$moduleName ${it.group}:${it.module}:${it.version}" }
-                .sorted()
-        }
-        doLast { lines.get().forEach(::println) }
-    }
-}
-
-// The root project's `shippedDependencies` adds the libraries the build raises for its own tools: they ship to no one,
-// but an advisory can cover the version they were raised to. Reading the build classpath's constraints also lists the
-// Kotlin libraries that Gradle itself constrains there.
-tasks.register("shippedDependencies") {
+// `make advisories` checks what each module's JVM consumers get at runtime. This adds the versions the build raises for
+// its own tools: they ship to no one, but an advisory can cover the version they were raised to. Reading the build
+// classpath's constraints also adds the Kotlin libraries that Gradle itself constrains there.
+advisories {
     val buildClasspath = buildscript.configurations.getByName("classpath")
     val constrained = buildClasspath.dependencyConstraints.map { it.module }.toSet()
-    val raisedForBuild =
-        buildClasspath.incoming.resolutionResult.libraries()
-            .filter { it.moduleIdentifier in constrained }
-            .map { "${it.moduleIdentifier}:${it.version}" }
-    val raisedForTools =
-        (toolConstraints.values.flatten() + toolSubstitutions.values.flatMap { it.values }).map { "${it.get()}" }
-    val lines = (raisedForBuild + raisedForTools).distinct().map { "build $it" }
-    doLast { lines.forEach(::println) }
+    buildClasspath.incoming.resolutionResult.allComponents
+        .mapNotNull { it.moduleVersion }
+        .filter { it.module in constrained }
+        .forEach { library("$it") }
+    (toolConstraints.values.flatten() + toolSubstitutions.values.flatMap { it.values })
+        .distinct()
+        .forEach { library("${it.get()}") }
+    // Build tools' libraries, which the plugin's own list of who publishes advisories doesn't have
+    repository("at.yawk.lz4:lz4-java", "yawkat/lz4-java")
+    repository("org.freemarker:freemarker", "apache/freemarker")
 }
 
 fun Project.configurePublishing(isKmp: Boolean) {
