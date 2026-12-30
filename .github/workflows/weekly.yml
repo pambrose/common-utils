@@ -66,9 +66,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Checks what the last release ships against the security advisories in each dependency's own repository, which
-  # GitHub's advisory database, and so Dependabot, can lack. It fails when one applies, so an advisory published since
-  # the release shows up here rather than at the next one. No pull request runs it: a new advisory would fail them all.
+  # Checks what the last release ships against GitHub's advisory database and the security advisories in each
+  # dependency's own repository, which the database, and so Dependabot, can lack. It fails when one applies, so an
+  # advisory published since the release shows up here rather than at the next one. No pull request runs it: a new
+  # advisory would fail them all.
   advisories:
     runs-on: ubuntu-latest
     timeout-minutes: 20
