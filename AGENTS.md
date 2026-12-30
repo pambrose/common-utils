@@ -32,10 +32,10 @@ Run `make help` for a self-documenting list of every target.
   on macOS, and `:dokkaGenerate`. The native-windows job, the Codecov upload and the Dependencies and Weekly
   workflows do not run locally. Up-to-date and cached task results are reused, so use `make tests` to rerun every
   check
-- `make advisories` - Check every dependency the modules ship, and the versions the build raises its own tools'
-  dependencies to, against the security advisories published in each dependency's own GitHub repository; see the
-  Dependencies workflow notes below. It needs a logged-in `gh`. `make release` runs it, and so does the Weekly
-  workflow
+- `make advisories` - Check every Maven dependency the modules ship, and the versions the build raises its own Gradle
+  tools' dependencies to, against the security advisories published in each dependency's own GitHub repository; see the
+  Dependencies workflow notes below. It doesn't cover npm packages. It needs a logged-in `gh`. `make release` runs it,
+  and so does the Weekly workflow
 - `make smoke-test` - Publish locally (into `build/ci-m2`, not `~/.m2`) and run the `smoke-test/` consumer build
   against it; see "Published-artifact smoke test" below
 - `make test-jdks` - Run every JVM test on JDK 21 and then 25 (the Makefile's `TEST_JDKS`, which matches the Weekly
@@ -419,7 +419,17 @@ Each module's `shippedDependencies` task prints what its JVM consumers get at ru
 `toolConstraints`, `toolSubstitutions` and the `buildscript` block; `scripts/check-advisories.py` asks GitHub for the
 advisories of each one's project. Its `REPOSITORIES` maps a group to the project's repositories, and a group that is
 missing fails the check, so a new dependency needs an entry there. Maintainers type an advisory's version range by hand,
-so one the script can't read counts as a match; put a match that doesn't apply in `IGNORED`, with the reason.
+so one the script can't read counts as a match unless the shipped version is at or above the patched one; put a match
+that doesn't apply in `IGNORED`, with the reason. A dependency that fails to resolve fails the check too.
+
+The check has two limits. The versions are the ones Gradle resolves, while a Maven consumer can get an older version of
+a library that no module declares: `smoke-test/build/maven-projects/<module>/classpath.txt` shows those after
+`make smoke-test`. And it leaves out npm packages. The js artifacts bring their consumers Ktor's `ws` and
+kotlinx-datetime's `@js-joda/core`, both at an exact version. Don't declare a newer one with `npm(...)`: the Kotlin plugin
+fails a consumer's build when two exact versions of a package differ, so only the consumer can raise one, with a yarn
+resolution (`ktor-client-utils/README.md` shows how for `ws`). The `yarnResolutions` pins only run this build's own tests,
+and new `glob` and `minimatch` advisories come out most weeks, so Dependabot's alerts on `kotlin-js-store/` cover them.
+
 `make release` runs it on the release commit, and `weekly.yml`'s `advisories` job on `master`, so an advisory published
 since the last release shows up between releases. That job then fails every week until a release carries the fix, or the
 `IGNORED` entry, to `master`. No pull request runs it, since a newly published advisory would fail unrelated ones.
@@ -436,8 +446,8 @@ lookup), `advisories` runs `make advisories` (see the Dependencies workflow note
 `test.yml` also runs on Mondays (06:41 UTC), so a runner image change that breaks the build shows up between pull
 requests. A scheduled run tests `master`, the last release, and leaves its checks on `master`'s HEAD, so if one
 fails, `make release-check` refuses to release that commit (a hotfix, or a `develop` with nothing new) until a rerun
-passes. Run either by hand from the Actions tab to check `develop`. Neither workflow's jobs are in
-`RELEASE_REQUIRED_JOBS`.
+passes. Run either by hand from the Actions tab to check `develop`. `RELEASE_REQUIRED_JOBS` lists `test.yml`'s `test`,
+`native-apple` and `native-windows`, and none of `weekly.yml`'s jobs.
 
 #### Published-artifact smoke test
 
@@ -453,7 +463,8 @@ modules, versionless, through the BOM, and compiles for jvm and js (the publishe
   it would for one raised by a Gradle constraint. The code they run is the module's object in
   `smoke-test/src/jvmMain/kotlin/smoke/ModuleSmoke.kt`. It must call something that needs the module's libraries, since
   loading a class doesn't link them: core-utils 6.1.0 passed the old load-a-class check without the SLF4J that its
-  logging needs. A module that brings kotlin-logging without SLF4J 2.x fails before its object runs.
+  logging needs. A module that brings kotlin-logging or SLF4J without SLF4J 2.x fails before its object runs. Each run
+  has two minutes.
 - `resolveWithMaven` runs Maven itself, once for all the modules, because Gradle resolves a version conflict to the
   highest version where Maven takes the nearest declaration. The build downloads the Maven release and the dependency
   plugin that the catalog names (`maven`, `mavenDependencyPlugin`), so nothing needs installing, and ignores the user's
@@ -512,9 +523,15 @@ grpc-stub brings the same way.
 
 kotlin-logging logs through SLF4J but doesn't declare it, so a module that logs declares `slf4j-api` `runtimeOnly`,
 unless core-utils or guava-utils brings it. Without it, the first logger a consumer's code reaches fails with
-`NoClassDefFoundError`. Don't leave it to another library either: Jedis brings 1.7.36, which finds no 2.x provider and
-so discards every log line. Logback, which every module's tests use, hides both from them, so the smoke test, which
-doesn't have it, checks for both.
+`NoClassDefFoundError`. Don't leave it to another library either: Jedis and Dropwizard Metrics bring 1.7.36, which finds
+no 2.x provider and so discards every log line. That is why dropwizard-utils declares it without logging anything itself:
+Maven can give an application the nearest version for all of its logging. Logback, which every module's tests use, hides
+both from them, so the smoke test, which doesn't have it, checks for both.
+
+recaptcha-utils declares `kotlinx-serialization-json-io` `runtimeOnly`, though it doesn't use it, to keep it at the
+version of `kotlinx-serialization-json`: Ktor's JSON converter brings an older one, which Maven would keep, and the two
+don't work together. email-utils declares the OkHttp that Resend uses, to turn off its redirects; keep the catalog's
+`okhttp` at the version Resend brings.
 
 No module uses Jackson itself, but email-utils and service-utils declare it: Resend brings 2.21.6 and Dropwizard
 Metrics' `metrics-json` 2.12.7, both with `jackson-core` and `jackson-databind` advisories, and consumers get them at

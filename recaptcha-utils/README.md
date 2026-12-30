@@ -254,6 +254,7 @@ This module depends on:
 - core-utils
 - Ktor Server Core
 - Ktor Client (CIO engine, ContentNegotiation and kotlinx JSON serialization)
+- `kotlinx-serialization-json-io` at runtime, at the version of the kotlinx JSON library
 - kotlinx.html
 
 ## Installation

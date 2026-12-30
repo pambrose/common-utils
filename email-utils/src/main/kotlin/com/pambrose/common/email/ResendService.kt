@@ -16,29 +16,31 @@
 
 package com.pambrose.common.email
 
-import com.resend.Resend
+import com.resend.core.net.impl.HttpClient
+import com.resend.services.emails.Emails
 import com.resend.services.emails.model.CreateEmailOptions
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 
 /**
  * A service that sends emails through the [Resend](https://resend.com) email API.
- *
- * @param envResendApiKey the Resend API key used for authentication.
  */
-class ResendService(
-  envResendApiKey: String,
+class ResendService internal constructor(
+  private val emails: Emails,
 ) {
-  // Resend.emails() allocates a new Emails service on every call, so take one here and reuse it for every send. The
-  // HTTP client behind it is not this instance's own: Resend(apiKey) uses the SDK's JVM-wide default client, one
-  // OkHttpClient shared by every Resend client.
-  private val emails = Resend(envResendApiKey).emails()
+  /**
+   * Creates a service that sends with the given Resend account.
+   *
+   * @param envResendApiKey the Resend API key used for authentication.
+   */
+  constructor(envResendApiKey: String) : this(emailsFor(envResendApiKey))
 
   /**
    * Sends an email via the Resend API.
    *
-   * A successful send is logged at info level with the recipient counts and the Resend message id, or at warn level
-   * when Resend accepted the request but its reply holds no message id. Recipient addresses are not logged, since they
-   * are personal data. A failure is thrown rather than logged, so the caller decides how to report it.
+   * A successful send is logged at info level with the recipient counts and the Resend message id. When a 2xx reply
+   * holds no message id, the email may or may not have been sent: this returns normally, since sending it again could
+   * deliver it twice, and logs a warning. Recipient addresses are not logged, since they are personal data. A failure is
+   * thrown rather than logged, so the caller decides how to report it.
    *
    * @param from the sender email address.
    * @param to the list of recipient email addresses.
@@ -46,7 +48,8 @@ class ResendService(
    * @param bcc the list of BCC recipient email addresses. Defaults to empty.
    * @param subject the email subject line.
    * @param html the HTML body content of the email.
-   * @throws com.resend.core.exception.ResendException if Resend rejects the request (a non-2xx response).
+   * @throws com.resend.core.exception.ResendException if Resend rejects the request (a non-2xx response), or a gateway
+   *   in front of it answers with a redirect, which is not followed.
    * @throws RuntimeException if the request cannot be delivered (DNS, connection or read timeout); the Resend SDK
    *   wraps the underlying [java.io.IOException] as its cause.
    */
@@ -68,18 +71,31 @@ class ResendService(
         html(html)
         build()
       }
-    // The SDK returns null when the body of a 2xx reply is not a JSON object, and Resend (or a proxy in front of it) has
-    // taken the email by then. Failing here would lead a caller that retries to send it twice.
+    // The SDK returns null when the body of a 2xx reply is not a JSON object. Either Resend took the email and something
+    // replaced its reply, or a gateway answered and Resend never saw it. Failing here would lead a caller that retries to
+    // send it twice in the first case, so say only that it may not have been sent.
     val messageId: String? = emails.send(request)?.id
     val recipients = "${to.size} to, ${cc.size} cc, and ${bcc.size} bcc recipients"
 
     if (messageId != null)
       logger.info { "Sent email [$messageId] to $recipients" }
     else
-      logger.warn { "Sent email to $recipients, but Resend's reply holds no message id" }
+      logger.warn { "Email to $recipients may not have been sent: the reply holds no message id" }
   }
 
-  private companion object {
+  internal companion object {
     private val logger = logger {}
+
+    // Resend redirects no send, but a gateway in front of it can, to a sign-in page, for one, whose 200 would pass for
+    // Resend's own reply. Without redirects a 3xx fails, as every other status outside 2xx does. Every service shares this
+    // client, which shares the connection pool and threads of the SDK's default one.
+    private val httpClient by lazy { HttpClient.getDefault().okHttpClient.newBuilder().followRedirects(false).build() }
+
+    // The SDK's emails service, sending with that client. Resend.builder() would build one too, but it refuses a blank
+    // API key, which an application that sends no email may have.
+    internal fun emailsFor(
+      apiKey: String,
+      baseUrl: String = HttpClient.BASE_API,
+    ) = Emails(apiKey, HttpClient(httpClient, baseUrl))
   }
 }

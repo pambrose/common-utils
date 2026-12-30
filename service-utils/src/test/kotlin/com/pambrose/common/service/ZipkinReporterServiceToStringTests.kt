@@ -48,14 +48,15 @@ private fun reporterFor(url: String) =
   )
 
 /**
- * A collector that needs a key takes it in the URL, usually in the query string, and the service's toString, which
- * every start and stop logs at INFO, showed the whole URL.
+ * A collector that needs a key takes it in the URL, usually in the query string, and two things showed the whole URL:
+ * the service's toString, which every start and stop logs at INFO, and the name of the thread that sends the spans.
  */
 class ZipkinReporterServiceToStringTests : StringSpec() {
   init {
     redactionTests()
     unparseableUrlTests()
     logLineTests()
+    threadNameTests()
   }
 
   private fun redactionTests() {
@@ -129,6 +130,22 @@ class ZipkinReporterServiceToStringTests : StringSpec() {
       } finally {
         logger.detachAppender(appender)
         logger.level = savedLevel
+      }
+    }
+  }
+
+  // The admin server's /threaddump, and any log line that has the thread's name, shows it.
+  private fun threadNameTests() {
+    "the thread that sends the spans is named after the url without its query" {
+      ZipkinReporterService("http://127.0.0.1:9/thread-name/v1?Api-Key=SECRET-KEY").apply {
+        startSync()
+        try {
+          newTracing().use { it.tracer().nextSpan().start().finish() }
+          val names = Thread.getAllStackTraces().keys.map { it.name }
+          names.filter { "/thread-name/v1" in it } shouldBe ["AsyncReporter{http://127.0.0.1:9/thread-name/v1}"]
+        } finally {
+          stopSync()
+        }
       }
     }
   }

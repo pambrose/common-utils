@@ -39,9 +39,10 @@ import kotlin.concurrent.atomics.AtomicReference
  * and provides a factory method for creating [Tracing] instances bound to this reporter. Stopping the
  * service sends the spans still queued before closing the reporter.
  *
- * [toString], which the service logs at INFO each time it starts and stops, shows only the collector URL's scheme,
- * host, port and path. A collector that needs a key takes it in the URL, usually in the query string, so the user
- * info, query and fragment are left out, and a URL that cannot be parsed is shown as `<unparseable URL>`.
+ * [toString], which the service logs at INFO each time it starts and stops, and the name of the thread that sends the
+ * spans show only the collector URL's scheme, host, port and path. A collector that needs a key takes it in the URL,
+ * usually in the query string, so the user info, query and fragment are left out, and a URL that cannot be parsed is
+ * shown as `<unparseable URL>`.
  *
  * @property defaultServiceName The service name [newTracing] uses when none is given.
  */
@@ -64,10 +65,17 @@ class ZipkinReporterService internal constructor(
     initBlock: ZipkinReporterService.() -> Unit = {},
   ) : this(url, defaultServiceName, OkHttpSender.create(url), initBlock)
 
+  // Only the redacted form is kept; the sender has the full URL.
+  private val shownUrl = redactedUrl(url)
+
   // The flusher thread holds a batch for up to the message timeout before sending it, and close() waits only its
   // close timeout (1 second by default) for that thread. A shorter message timeout lets the final batch go out
   // before close() gives up, without making shutdown any slower.
-  private val reporter = AsyncReporter.builder(sender).messageTimeout(MESSAGE_TIMEOUT_MILLIS, MILLISECONDS).build()
+  private val reporter =
+    AsyncReporter
+      .builder(NamedSender(sender, shownUrl))
+      .messageTimeout(MESSAGE_TIMEOUT_MILLIS, MILLISECONDS)
+      .build()
   private val handler = ZipkinSpanHandler.create(::report)
 
   // The reporter starts its flusher thread with the first span, but close() waits for that thread to finish whether or
@@ -75,9 +83,6 @@ class ZipkinReporterService internal constructor(
   // timed out waiting for spans. Until a span arrives the reporter holds nothing to close, so shutDown() skips it.
   // Drop this once close() returns at once for a reporter that never started, which zipkin-reporter 3.5.3's doesn't.
   private val reporting = AtomicReference(Reporting.IDLE)
-
-  // Only the redacted form is kept; the sender has the full URL.
-  private val shownUrl = redactedUrl(url)
 
   init {
     addListener(genericServiceListener(logger), MoreExecutors.directExecutor())
@@ -122,6 +127,15 @@ class ZipkinReporterService internal constructor(
   override fun toString() = toStringElements { add("url", shownUrl) }
 
   private enum class Reporting { IDLE, ACTIVE, STOPPED }
+
+  // AsyncReporter names its thread after the sender, and OkHttpSender's toString() is the full URL, which a thread dump
+  // or a log line with the thread's name would then show.
+  private class NamedSender(
+    sender: BytesMessageSender,
+    private val name: String,
+  ) : BytesMessageSender by sender {
+    override fun toString() = name
+  }
 
   private companion object {
     private val logger = KotlinLogging.logger {}

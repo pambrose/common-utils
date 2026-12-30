@@ -163,6 +163,24 @@ Without an engine, creating a client fails. The cause of the first failure is Kt
 (`ExceptionInInitializerError` on the JVM); later attempts fail without that cause. Passing your own
 `HttpClient(engine)` avoids the lookup entirely.
 
+### Raising `ws` on Node.js
+
+On Node.js, Ktor's Js engine opens WebSockets with the npm package `ws`. Ktor 3.6.3 names version 8.20.1 exactly, which
+six high severity [advisories](https://github.com/websockets/ws/security/advisories) cover; 8.23.4 fixes them all. A
+library can't raise a version that another names exactly, so an application that opens WebSockets on Node.js should do it
+in its root `build.gradle.kts`:
+
+```kotlin
+import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnPlugin
+import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnRootExtension
+
+plugins.withType<YarnPlugin> {
+  the<YarnRootExtension>().resolution("ws", "8.23.4")
+}
+```
+
+Then run `./gradlew kotlinUpgradeYarnLock` to update the lockfile.
+
 ## Installation
 
 [![Maven Central](https://img.shields.io/maven-central/v/com.pambrose.common-utils/ktor-client-utils)](https://central.sonatype.com/artifact/com.pambrose.common-utils/ktor-client-utils)
