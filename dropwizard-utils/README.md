@@ -98,6 +98,7 @@ This module depends on:
 
 - Kotlin Standard Library
 - Dropwizard Metrics Health Checks (which brings Metrics Core)
+- `slf4j-api` 2.x at runtime, in place of the 1.7 that Metrics brings, which finds no current logging provider
 
 ## Installation
 

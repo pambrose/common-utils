@@ -8,6 +8,8 @@ dependencies {
     api(project(":core-utils"))
 
     api(libs.resend)
+    // ResendService turns off the redirects that Resend's own client follows. Resend declares it at runtime only.
+    implementation(libs.okhttp)
     // Raise the Jackson that Resend brings (2.21.6, with jackson-core and jackson-databind advisories). Declared
     // directly rather than as a BOM platform: a POM's imported BOM does not reach a Maven 3 consumer's transitive
     // dependencies, while a direct dependency wins there as the nearer one. A Gradle consumer takes the higher version

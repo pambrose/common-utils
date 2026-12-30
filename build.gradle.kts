@@ -642,16 +642,25 @@ fun Project.raiseToolDependencies() {
     }
 }
 
+// The libraries in this resolved graph. allComponents leaves out a dependency that failed to resolve, as when Maven
+// Central answers 429, and says nothing of it, so fail instead of letting an advisory check pass on a short list.
+fun ResolutionResult.libraries(): List<ModuleComponentIdentifier> {
+    allDependencies.filterIsInstance<UnresolvedDependencyResult>().firstOrNull()?.let { throw it.failure }
+    return allComponents.mapNotNull { it.id as? ModuleComponentIdentifier }
+}
+
 // Registers `shippedDependencies`, which prints every library the module's JVM consumers get at runtime, one
-// "<module> <group>:<artifact>:<version>" a line, for scripts/check-advisories.py (`make advisories`). The js
-// artifacts' libraries come from the same projects at the same versions, so they are not listed.
+// "<module> <group>:<artifact>:<version>" a line, for scripts/check-advisories.py (`make advisories`). The versions
+// are the ones Gradle resolves: Maven takes the nearest declaration, so its users can get an older version of a library
+// that no module declares. The js artifacts' Kotlin libraries come from the same projects at the same versions, so they
+// are not listed, and neither are the npm packages those name, Ktor's ws and kotlinx-datetime's @js-joda/core: each is
+// an exact version, which only the consumer can raise (see ktor-client-utils/README.md).
 fun Project.registerShippedDependencies(isKmp: Boolean) {
     val moduleName = name
     tasks.register("shippedDependencies") {
         val classpath = configurations.named(if (isKmp) "jvmRuntimeClasspath" else "runtimeClasspath")
         val lines = classpath.map { configuration ->
-            configuration.incoming.resolutionResult.allComponents
-                .mapNotNull { it.id as? ModuleComponentIdentifier }
+            configuration.incoming.resolutionResult.libraries()
                 .map { "$moduleName ${it.group}:${it.module}:${it.version}" }
                 .sorted()
         }
@@ -666,8 +675,7 @@ tasks.register("shippedDependencies") {
     val buildClasspath = buildscript.configurations.getByName("classpath")
     val constrained = buildClasspath.dependencyConstraints.map { it.module }.toSet()
     val raisedForBuild =
-        buildClasspath.incoming.resolutionResult.allComponents
-            .mapNotNull { it.id as? ModuleComponentIdentifier }
+        buildClasspath.incoming.resolutionResult.libraries()
             .filter { it.moduleIdentifier in constrained }
             .map { "${it.moduleIdentifier}:${it.version}" }
     val raisedForTools =

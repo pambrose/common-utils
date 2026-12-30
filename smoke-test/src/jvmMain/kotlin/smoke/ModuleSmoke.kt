@@ -2,7 +2,9 @@ package smoke
 
 import com.codahale.metrics.health.HealthCheck.Result
 import com.google.common.util.concurrent.Service
+import com.pambrose.common.concurrent.Atomic
 import com.pambrose.common.concurrent.BooleanMonitor
+import com.pambrose.common.concurrent.ConditionalValue
 import com.pambrose.common.dsl.GrpcDsl
 import com.pambrose.common.dsl.JettyDsl
 import com.pambrose.common.dsl.JettyDsl.servletContextHandler
@@ -13,6 +15,7 @@ import com.pambrose.common.dsl.blockingGet
 import com.pambrose.common.email.EmailUtils.email
 import com.pambrose.common.email.ResendService
 import com.pambrose.common.exposed.KotlinSqlLogger
+import com.pambrose.common.exposed.dateTimeExpr
 import com.pambrose.common.exposed.readonlyTx
 import com.pambrose.common.features.HerokuHttpsRedirect
 import com.pambrose.common.json.parseJson
@@ -30,11 +33,15 @@ import com.pambrose.common.service.MetricsConfig
 import com.pambrose.common.service.ZipkinConfig
 import com.pambrose.common.servlet.VersionServlet
 import com.pambrose.common.util.MiscFuncs
+import com.pambrose.common.util.Version.Companion.versionDesc
+import com.pambrose.common.util.toDoubleQuoted
 import com.pambrose.common.utils.TlsContext.Companion.PLAINTEXT_CONTEXT
 import com.resend.Resend
 import com.resend.services.emails.model.CreateEmailOptions
 import com.sun.net.httpserver.HttpServer
 import io.grpc.ConnectivityState
+import io.grpc.ManagedChannel
+import io.grpc.Server
 import io.ktor.client.statement.bodyAsText
 import io.netty.handler.ssl.OpenSsl
 import io.prometheus.metrics.model.registry.PrometheusRegistry
@@ -64,6 +71,13 @@ private const val LOOPBACK = "127.0.0.1"
  */
 fun main(args: Array<String>) {
   val module = args.single()
+  val failure = runCatching { runSmoke(module) }.exceptionOrNull()
+  failure?.printStackTrace() ?: println("$module works")
+  // Some libraries leave non-daemon threads behind, and so does a server that a failure kept from stopping.
+  exitProcess(if (failure == null) 0 else 1)
+}
+
+private fun runSmoke(module: String) {
   val smoke =
     when (module) {
       "core-utils" -> CoreUtilsSmoke
@@ -87,14 +101,13 @@ fun main(args: Array<String>) {
       "zipkin-utils" -> ZipkinUtilsSmoke
       else -> error("No smoke test for $module: add one to ModuleSmoke.kt")
     }
-  // SLF4JServiceProvider is new in SLF4J 2. An older one finds no current logging provider and discards every line.
-  check(!isPresent("io.github.oshai.kotlinlogging.KotlinLogging") || isPresent("org.slf4j.spi.SLF4JServiceProvider")) {
-    "$module brings kotlin-logging without SLF4J 2, so its users lose what it logs"
+  // SLF4JServiceProvider is new in SLF4J 2. An older one finds no current logging provider and discards every line, the
+  // application's own included, whether the module logs or only brings a library that does.
+  val logs = isPresent("io.github.oshai.kotlinlogging.KotlinLogging") || isPresent("org.slf4j.LoggerFactory")
+  check(!logs || isPresent("org.slf4j.spi.SLF4JServiceProvider")) {
+    "$module brings a logging library without SLF4J 2, so its users lose what they log"
   }
   smoke.run()
-  println("$module works")
-  // Some libraries leave non-daemon threads behind.
-  exitProcess(0)
 }
 
 private fun isPresent(className: String) =
@@ -105,7 +118,12 @@ private interface ModuleSmoke {
 }
 
 private object CoreUtilsSmoke : ModuleSmoke {
-  override fun run() = check(MiscFuncs.waitForPortAvailable(port = 0, maxAttempts = 1))
+  override fun run() {
+    check(MiscFuncs.waitForPortAvailable(port = 0, maxAttempts = 1))
+    check(Atomic(1).value == 1)
+    // Needs kotlin-reflect, kotlinx-datetime and kotlinx-serialization-json.
+    check("Unknown" in CoreUtilsSmoke::class.versionDesc(asJson = true))
+  }
 }
 
 private object DropwizardUtilsSmoke : ModuleSmoke {
@@ -113,7 +131,10 @@ private object DropwizardUtilsSmoke : ModuleSmoke {
 }
 
 private object GuavaUtilsSmoke : ModuleSmoke {
-  override fun run() = check(BooleanMonitor.debug { "logged" }() && BooleanMonitor(true).get())
+  override fun run() {
+    check(BooleanMonitor.debug { "logged" }() && BooleanMonitor(true).get())
+    check(ConditionalValue(1).get() == 1)
+  }
 }
 
 private object JsonUtilsSmoke : ModuleSmoke {
@@ -136,6 +157,8 @@ private object ScriptUtilsCommonSmoke : ModuleSmoke {
   override fun run() {
     val failure = runCatching { object : AbstractExprEvaluator("none") {} }.exceptionOrNull()
     check(failure is ScriptException) { "Expected a ScriptException, not $failure" }
+    // From core-utils, its one dependency.
+    check("none".toDoubleQuoted() == "\"none\"")
   }
 }
 
@@ -206,6 +229,8 @@ private object EmailUtilsSmoke : ModuleSmoke {
 private object ExposedUtilsSmoke : ModuleSmoke {
   override fun run() {
     KotlinSqlLogger()
+    // Needs exposed-jodatime.
+    dateTimeExpr("CURRENT_TIMESTAMP")
     val db = Database.connect("jdbc:h2:mem:smoke", driver = "org.h2.Driver")
     check(readonlyTx(db) { exec("SELECT 2") { rs -> rs.next() && rs.getInt(1) == 2 } } == true)
   }
@@ -215,8 +240,22 @@ private object ExposedUtilsSmoke : ModuleSmoke {
 private object GrpcUtilsSmoke : ModuleSmoke {
   override fun run() {
     OpenSsl.ensureAvailability()
-    val server = GrpcDsl.server(port = 0, bindAddress = LOOPBACK) {}.start()
-    val channel = GrpcDsl.channel(hostName = LOOPBACK, port = server.port, tlsContext = PLAINTEXT_CONTEXT) {}
+    GrpcDsl.streamObserver<String> { onNext { } }.onNext("smoke")
+    val nettyServer = GrpcDsl.server(port = 0, bindAddress = LOOPBACK) {}.start()
+    checkConnects(
+      nettyServer,
+      GrpcDsl.channel(hostName = LOOPBACK, port = nettyServer.port, tlsContext = PLAINTEXT_CONTEXT) {},
+    )
+    checkConnects(
+      GrpcDsl.server(inProcessServerName = "smoke") {}.start(),
+      GrpcDsl.channel(inProcessServerName = "smoke") {},
+    )
+  }
+
+  private fun checkConnects(
+    server: Server,
+    channel: ManagedChannel,
+  ) {
     val ready = CountDownLatch(1)
 
     fun watch() {

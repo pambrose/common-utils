@@ -9,6 +9,9 @@ dependencies {
 
     implementation(libs.bundles.ktor.client.json)
     implementation(libs.kotlinx.serialization.json)
+    // Ktor's JSON converter brings an older one, which Maven keeps beside the kotlinx-serialization-json above. That
+    // one lacks a class it needs, so Ktor's jsonIo() would fail in an application that uses it.
+    runtimeOnly(libs.kotlinx.serialization.json.io)
     api(libs.ktor.server.core)
     api(libs.kotlinx.html)
 

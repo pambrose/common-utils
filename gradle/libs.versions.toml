@@ -90,6 +90,8 @@ mavenDependencyPlugin = "3.11.0"
 
 # Other
 resend = "4.36.0"
+# The HTTP client Resend uses, which email-utils configures. Keep it at the version Resend brings.
+okhttp = "5.4.0"
 # No module uses Jackson itself. Resend brings 2.21.6 (email-utils) and Dropwizard Metrics 2.12.7 (service-utils), both
 # with jackson-core and jackson-databind advisories, so those two modules declare both artifacts at this version. The
 # root build script raises the 2.22.4 that Dokka 2.3.1 runs on to it too.
@@ -118,6 +120,7 @@ kotlinx-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core",
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
 kotlinx-html = { module = "org.jetbrains.kotlinx:kotlinx-html", version.ref = "kotlinxHtml" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+kotlinx-serialization-json-io = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json-io", version.ref = "serialization" }
 
 # Logging
 # Multiplatform root artifact; JVM consumers resolve the jvm variant automatically.
@@ -187,6 +190,7 @@ guava = { module = "com.google.guava:guava", version.ref = "guava" }
 
 # Other -- Resend
 resend = { module = "com.resend:resend-java", version.ref = "resend" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 
 # Other -- Jackson (see the jackson version)
 jackson-core = { module = "com.fasterxml.jackson.core:jackson-core", version.ref = "jackson" }

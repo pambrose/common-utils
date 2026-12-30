@@ -23,6 +23,24 @@ All notable changes to Common Utils are documented in this file.
   none of the affected features, so this matters to a consumer that parses JSON with the Jackson it inherits. No
   public API changes.
 
+- service-utils' `ZipkinReporterService` no longer shows the collector's key in a thread name. The thread that sends the
+  spans was named after the full collector URL, so a key in its query string could be read from the admin server's
+  `/threaddump`, a `jstack` dump, and any log line that has the thread's name. The name now holds the same shortened URL
+  as `toString()`. If your collector URL has a key and you have shared or stored thread dumps, consider replacing the key.
+- ktor-client-utils on Node.js: Ktor 3.6.3 brings the npm package `ws` 8.20.1, which six high severity advisories cover,
+  GHSA-96hv-2xvq-fx4p and GHSA-8862-65x6-997w among them. A library can't raise it, so an application that opens
+  WebSockets on Node.js should: see "Raising `ws` on Node.js" in the module's README. 6.1.0 has the same version.
+
+### Changed
+
+- **SLF4J 1.7 bindings stop working**: every module that logs, and dropwizard-utils, now brings `slf4j-api` 2.0.20 (see
+  Fixed), which ignores a binding made for 1.7. An application that logs through Logback 1.2, `slf4j-simple` 1.7 or
+  `log4j-slf4j-impl`, and has no other library that asks for SLF4J 2, loses all of its log output, with a warning on
+  stderr that starts with "SLF4J(W): Class path contains SLF4J bindings targeting slf4j-api versions 1.7.x". Move to a
+  provider for SLF4J 2, such as Logback 1.5 or `log4j-slf4j2-impl`, or hold `org.slf4j:slf4j-api` at 1.7.36 in your build.
+- email-utils' `ResendService.sendEmail` no longer follows a redirect and throws a `ResendException` for one instead.
+  Resend sends none, but a gateway in front of it can, to a sign-in page, for one, whose reply then stood in for Resend's.
+
 ### Added
 
 - ktor-server-utils' `Route.servlet` takes optional `contextAttributes`, which it sets in the servlet's
@@ -35,6 +53,11 @@ All notable changes to Common Utils are documented in this file.
   else in the application asked for 2.x, and 1.7.36 finds no current logging provider, such as Logback 1.5. It then
   discards every log line, including the errors redis-utils logs when it can't connect. exposed-utils and
   ktor-server-utils declare it too, instead of relying on the version that Exposed and Ktor bring.
+- dropwizard-utils declares `slf4j-api` 2.0.20 at runtime too. Metrics brings 1.7.36, and Maven, which takes the nearest
+  declaration, could give an application that version for all of its logging. Gradle builds were not affected.
+- recaptcha-utils declares `kotlinx-serialization-json-io` 1.13.0 at runtime. With Maven, an application could get the
+  1.11.0 that Ktor's JSON converter brings beside `kotlinx-serialization-json` 1.13.0. The two don't work together, so
+  Ktor's `jsonIo()` failed on every body. Gradle builds were not affected.
 - service-utils' `ZipkinReporterService`, and a service with Zipkin enabled, stops at once when no span was reported.
   It used to wait a second and log "Timed out waiting for in-flight spans to send", though there were none.
 - core-utils, guava-utils and prometheus-utils declare `slf4j-api` 2.0.20 at runtime, and so json-utils and grpc-utils
@@ -45,9 +68,9 @@ All notable changes to Common Utils are documented in this file.
   `HealthCheckServlet` when an application registers it there. Since 5.5.0 raised Jackson, which refuses an `Optional`
   from 2.16 on, one such check broke the whole response: cut-off JSON from `GenericService` and a 500 from
   `GenericKtorService`. A present value is written as itself and an empty one as `null`.
-- email-utils' `ResendService.sendEmail` no longer throws a `NullPointerException` when Resend accepts an email but its
-  reply can't be read. The email was sent, so a caller that retried sent it twice. It now logs a WARN saying that the
-  reply holds no message id.
+- email-utils' `ResendService.sendEmail` no longer throws a `NullPointerException` when a 2xx reply can't be read. Resend
+  may have sent the email by then, so a caller that retried could send it twice. It now returns, and logs a WARN saying
+  that the email may not have been sent, since the reply holds no message id.
 
 ### Build & tooling
 
@@ -55,13 +78,13 @@ All notable changes to Common Utils are documented in this file.
   its consumers and once on the one Maven gives them, and fail when the two give a library a module declares different
   versions. Maven itself resolves the POMs, a release that the build downloads, so none needs installing. They used to
   load one class from each module with all of them on one classpath, which passed without the missing SLF4J above. A
-  module that brings kotlin-logging without SLF4J 2.x now fails.
+  module that brings kotlin-logging or SLF4J without SLF4J 2.x now fails, and each run has two minutes to finish.
 - CI saves its caches from `develop`, for the pull requests into it, and from nowhere else. Only `master` saved the
   Gradle ones, so a pull request's build reused less with every change merged since the last release: just after 6.1.0
   the build step took 2 to 5 minutes, and a week later 7 to 12. A pull request that changed the version catalog saved
   its own copy of the Kotlin/Native toolchains, which no other run could use, and those had filled the 10 GB that GitHub
   keeps.
-- `make advisories` checks the shipped dependencies against the security advisories in each project's own GitHub
+- `make advisories` checks the Maven dependencies that ship against the security advisories in each project's own GitHub
   repository, which GitHub's advisory database can lack. `make release` runs it after `make release-review`, and the
   Weekly workflow runs it on `master`, so an advisory published since the last release shows up before the next one.
 - The Cleanup workflow stops when listing the workflow runs fails partway, instead of deleting from a short list.
@@ -82,6 +105,7 @@ All notable changes to Common Utils are documented in this file.
   applies Gradle's `jvm-ecosystem` plugin, so that every Jackson module there moves together. None of it reaches a
   published module.
 - service-utils uses `jackson-datatype-jdk8` 2.23.1 internally (see Fixed)
+- email-utils uses OkHttp 5.4.0 internally, the version `resend-java` brings (see Changed)
 - Build only: OpenTelemetry 1.68.0 → 1.69.0, which the root build script gives detekt, ktlint and the Swift export
   worker (it fixes GHSA-rhhp-9w3f-775x), and `at.yawk.lz4:lz4-java` 1.15.0 → 1.17.1, which it gives detekt and ktlint
   (it fixes GHSA-7hwq-8cqw-2vx2)

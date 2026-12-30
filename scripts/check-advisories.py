@@ -4,7 +4,8 @@
 Reads "<module> <group>:<artifact>:<version>" lines, as `./gradlew -q shippedDependencies` prints them,
 from standard input (`make advisories` runs both). For each group it asks GitHub for the advisories the
 project published in its own repository. GitHub's advisory database, which Dependabot, dependency
-review and `make release-check`'s alert checks read, can lack those for weeks or altogether.
+review and `make release-check`'s alert checks read, can lack those for weeks or altogether. It checks
+Maven libraries only: npm packages, such as the ws that Ktor brings the js artifacts' users, are not listed.
 
 Exits with 1, listing each match, when a version is affected, and with 2 when the check itself could not
 be done: a group missing from REPOSITORIES, or an advisory listing that GitHub did not return.
@@ -78,14 +79,16 @@ REPOSITORIES = {
     "org.python": ["jython/jython"],
     "org.slf4j": ["qos-ch/slf4j"],
     "redis.clients": ["redis/jedis"],
-    "redis.clients.authentication": ["redis/jedis"],
+    "redis.clients.authentication": ["redis/jvm-redis-authx-entraid"],
 }
 
 # Advisories that match a shipped version but do not apply, as {GHSA id: reason}.
 IGNORED = {}
 
 DEPENDENCY = re.compile(r"^(\S+) ([^:\s]+):([^:\s]+):([^:\s]+)$")
-BOUND = re.compile(r"^(<=|>=|<|>|=)?\s*(\d\S*)$")
+# One bound of a range. The operator is required and the version can't be a wildcard or a span: a bare "3.0.0", a
+# "12.1.x" and a "12.1.0-12.1.16" all stand for more versions than the one they start with, so they are left unread.
+BOUND = re.compile(r"^(<=|>=|<|>|=)\s*(\d+(?:\.\d+)*(?:[.-]*(?![xX]\b)[A-Za-z][\w.-]*)?)$")
 COMPARISONS = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge, "=": operator.eq}
 
 
@@ -104,25 +107,50 @@ def read_range(text):
     matches = [BOUND.match(part.strip()) for part in text.split(",")]
     if not all(matches):
         return None
-    bounds = [(match.group(1) or "=", number(match.group(2))) for match in matches]
+    bounds = [(match.group(1), number(match.group(2))) for match in matches]
     directions = sorted(comparison[0] for comparison, _ in bounds)
     return bounds if len(bounds) == 1 or directions == ["<", ">"] else None
 
 
+def fixed(mine, lowest, vulnerability):
+    """Whether the newest patched version is at or below mine. One below lowest is a typo, and counts for nothing."""
+    patched = map(number, re.findall(r"\d+(?:\.\d+)+", vulnerability.get("patched_versions") or ""))
+    newest = max(patched, default=None)
+    return newest is not None and lowest <= newest <= mine
+
+
 def affected(version, vulnerability):
-    """Whether version is affected, erring on the side of saying so when the advisory can't be read."""
+    """Whether version is affected, erring on the side of saying so when the advisory can't be read.
+
+    The patched version, which is typed by hand too, decides only what the range leaves open: a range with no upper
+    bound, or one that can't be read.
+    """
     mine = number(version)
-    patched = re.findall(r"\d+(?:\.\d+)+", vulnerability.get("patched_versions") or "")
-    if patched and mine >= max(map(number, patched)):
-        return False
     bounds = read_range(vulnerability.get("vulnerable_version_range") or "")
-    return bounds is None or all(COMPARISONS[comparison](mine, bound) for comparison, bound in bounds)
+    if bounds is None:
+        return not fixed(mine, number("0"), vulnerability)
+    if not all(COMPARISONS[comparison](mine, bound) for comparison, bound in bounds):
+        return False
+    only_lower = all(comparison in (">", ">=") for comparison, _ in bounds)
+    return not (only_lower and fixed(mine, bounds[0][1], vulnerability))
 
 
 def names(vulnerability, group, artifact):
-    """Whether the advisory names this artifact: some list several, and some leave out the group."""
-    listed = [name.strip() for name in (vulnerability["package"]["name"] or "").split(",")]
-    return f"{group}:{artifact}" in listed or artifact in listed
+    """Whether the advisory names this artifact, or names none.
+
+    Some list several artifacts, some leave out the group, and Jetty has typed org.eclipse.jetty.server for
+    org.eclipse.jetty, so a group matches one that it starts with or that starts with it. Another one is another
+    library: Jackson 3's tools.jackson.core is not com.fasterxml.jackson.core. A multiplatform library's JVM artifact
+    ends with -jvm, which advisories leave out.
+    """
+    package = vulnerability.get("package") or {}
+    listed = [name.strip() for name in (package.get("name") or "").split(",") if name.strip()]
+    for name in listed:
+        other, _, named = name.rpartition(":")
+        same_group = group.startswith(other) or other.startswith(group)
+        if same_group and named.removesuffix("-jvm") == artifact.removesuffix("-jvm"):
+            return True
+    return not listed
 
 
 def advisories(repository):
@@ -184,7 +212,7 @@ def main():
         print(f"    {advisory['html_url']} [{', '.join(modules)}]")
     # The number read shows that GitHub returned the listings, and not empty ones.
     read = sum(map(len, published.values()))
-    total = f"{len(shipped)} dependencies against {read} advisories from {len(repositories)} repositories"
+    total = f"{len(shipped)} Maven dependencies against {read} advisories from {len(repositories)} repositories"
     print(f"Checked {total}: {len({a['ghsa_id'] for a, _, _ in found}) or 'no'} advisories apply")
     return 1 if found else 0
 

@@ -137,12 +137,13 @@ service.sendEmail(
 )
 ```
 
-A successful send is logged at info level with the recipient counts and the Resend message id. If Resend accepts the
-email but its reply holds no id, for instance because a proxy replaced the body, `sendEmail` returns normally, since
-sending it again would deliver it twice, and logs a warning instead. The addresses themselves are never logged, since
-they are personal data. A failure is thrown and deliberately not logged here, so it is reported once — by the caller
-that catches it — instead of twice. Resend rejecting the request (a non-2xx response) throws `ResendException`; a
-transport failure (DNS, connect or read timeout) throws a plain `RuntimeException` wrapping the `IOException`, so
+A successful send is logged at info level with the recipient counts and the Resend message id. When a 2xx reply holds no
+id, the email may or may not have been sent: a proxy can replace Resend's reply, or answer without passing the request
+on. `sendEmail` then returns normally, since sending it again could deliver it twice, and logs a warning that the email
+may not have been sent. The addresses themselves are never logged, since they are personal data. A failure is thrown
+and deliberately not logged here, so it is reported once — by the caller that catches it — instead of twice. Resend
+rejecting the request (a non-2xx response) throws `ResendException`, and so does a redirect, which only a gateway in
+front of Resend sends and which is not followed; a transport failure (DNS, connect or read timeout) throws a plain `RuntimeException` wrapping the `IOException`, so
 catch both.
 
 ### Receiving Webhooks
@@ -284,7 +285,7 @@ This module depends on:
 
 - Kotlin Standard Library
 - core-utils
-- Resend Java SDK (`com.resend:resend-java`)
+- Resend Java SDK (`com.resend:resend-java`), and the OkHttp client it uses
 - kotlinx.html
 - Ktor Http (for `Parameters` and `Headers`)
 - kotlinx.serialization JSON

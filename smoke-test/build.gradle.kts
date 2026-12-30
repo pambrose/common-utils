@@ -1,6 +1,7 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
 
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+import java.time.Duration
 
 // A consumer of this repository's artifacts as published to the local Maven repository. The Test workflow publishes
 // them to ~/.m2; `make ci` publishes them to build/ci-m2 and passes the same -Dmaven.repo.local here. The consumer
@@ -156,7 +157,7 @@ abstract class ResolveWithMaven : DefaultTask() {
                 // Without its filter, a remote repository serves nothing.
                 "-Daether.remoteRepositoryFilter.groupId.noInputOutcome=false",
                 "${dependencyPlugin.get()}:build-classpath",
-                "-Dmdep.includeScope=runtime",
+                "-DincludeScope=runtime",
                 "-Dmdep.outputFile=classpath.txt",
             )
         }
@@ -292,6 +293,8 @@ fun JavaExec.runSmokeOf(module: String) {
     mainClass.set("smoke.ModuleSmokeKt")
     args(module)
     classpath(smokeClasses)
+    // Each takes seconds. A module that hangs, waiting for a server that failed, for one, would hold up the build.
+    timeout.set(Duration.ofMinutes(2))
 }
 
 val moduleTasks =
