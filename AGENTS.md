@@ -612,7 +612,7 @@ types are typealiases to the Java ones, so there is nothing to gain from the Jav
     still exports, and since a passing `jsNodeTest` may never reach that code (Gradle hands mocha exact file
     paths), call those APIs directly against `build/js/node_modules`. A pin also covers every copy of the
     package, so drop or move an older pin whose only dependent the new one replaces: `brace-expansion` was pinned
-    to 2.1.7 for minimatch 9, and left in place it would give minimatch 11, which asks for ^5.0.12, an API
+    to 2.1.7 for minimatch 9, and left in place it would give minimatch 11, which asks for 5.x, an API
     without the `expand` export it calls.
 - Verify JS/wasm toolchain changes with `./gradlew jsNodeTest --rerun wasmJsNodeTest --rerun`; without
   `--rerun` these tasks report `UP-TO-DATE` and verify nothing.

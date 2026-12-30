@@ -109,6 +109,12 @@ All notable changes to Common Utils are documented in this file.
 - Build only: OpenTelemetry 1.68.0 → 1.69.0, which the root build script gives detekt, ktlint and the Swift export
   worker (it fixes GHSA-rhhp-9w3f-775x), and `at.yawk.lz4:lz4-java` 1.15.0 → 1.17.1, which it gives detekt and ktlint
   (it fixes GHSA-7hwq-8cqw-2vx2)
+- Build only: three npm packages that the JS and wasm test toolchains use, pinned through `yarnResolutions`. `minimatch`
+  11.0.10 → 11.0.25 closes two Dependabot alerts (GHSA-p9q2-3w37-w9wr, medium), `js-yaml` 4.3.2 → 4.3.3 fixes
+  GHSA-2xrw-5p2q-h55j (high), and `ws` 8.23.0 → 8.23.4 fixes four high severity ones. GitHub's database lists none of
+  those five yet, so Dependabot reported only `minimatch`, which was taken five days after its release, inside the usual
+  7-day cooldown, so that its alerts don't hold up this release. Consumers still get the `ws` that Ktor names (see
+  Security).
 - `gradle/actions/setup-gradle` and `gradle/actions/dependency-submission` 6.4.1 → 6.5.0, and
   `actions/upload-pages-artifact` 5.0.0 → 5.0.1 (CI)
 
