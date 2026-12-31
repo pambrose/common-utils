@@ -18,7 +18,7 @@ freemarker = "2.3.35"
 # The root build script's toolConstraints raise the Swift export worker's, detekt's and ktlint's to it: Kotlin 2.5.0's
 # swift-export-embeddable and Analysis API bring 1.41.0 (GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx). GHSA-rhhp-9w3f-775x
 # covers 1.64.0 to 1.68.0. Drop it once Kotlin's own is this version or later.
-opentelemetry = "1.69.0"
+opentelemetry = "1.69.1"
 # The root build script's toolSubstitutions put it in place of the org.lz4:lz4-java 1.7.1 that Kotlin 2.5.0's Analysis
 # API, which detekt 2.0.0-alpha.8 and ktlint 2.0.0 run on, brings to each module's detekt and ktlint configurations
 # (GHSA-cmp6-m4wj-q63q and seven more). org.lz4 has no fixed release: its last, 1.8.1, only relocates to at.yawk.lz4,
@@ -91,8 +91,9 @@ mavenDependencyPlugin = "3.11.0"
 
 # Other
 resend = "4.36.0"
-# The HTTP client Resend uses, which email-utils configures. Keep it at the version Resend brings.
-okhttp = "5.4.0"
+# The HTTP client Resend uses, which email-utils configures. Keep it at the version Resend brings (5.4.0 with 4.36.0) or
+# later: a direct dependency, it replaces Resend's for Maven consumers, even with an older one.
+okhttp = "5.5.1"
 # No module uses Jackson itself. Resend brings 2.21.6 (email-utils) and Dropwizard Metrics 2.12.7 (service-utils), both
 # with jackson-core and jackson-databind advisories, so those two modules declare both artifacts at this version. The
 # root build script raises the 2.22.4 that Dokka 2.3.1 runs on to it too.
@@ -109,10 +110,10 @@ orgJson = "20261213"
 # Testing
 kotest = "6.3.0"
 # KSP versions independent of Kotlin since 2.3.0 (required by the kotest plugin)
-ksp = "2.3.15"
+ksp = "2.3.16"
 mockk = "1.14.13"
 # The PIT engine the pitest plugin runs (see configurePitest); the plugin's own default lags (1.22.1 in 1.19.0).
-pitest = "1.30.2"
+pitest = "1.31.1"
 
 [libraries]
 # Kotlin & kotlinx

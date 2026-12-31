@@ -532,8 +532,10 @@ both from them, so the smoke test, which doesn't have it, checks for both.
 
 recaptcha-utils declares `kotlinx-serialization-json-io` `runtimeOnly`, though it doesn't use it, to keep it at the
 version of `kotlinx-serialization-json`: Ktor's JSON converter brings an older one, which Maven would keep, and the two
-don't work together. email-utils declares the OkHttp that Resend uses, to turn off its redirects; keep the catalog's
-`okhttp` at the version Resend brings.
+don't work together. email-utils declares the OkHttp that Resend uses, to turn off its redirects. Keep the catalog's
+`okhttp` at the version Resend brings or later: Maven gives consumers the declared version, even an older one. On a minor
+or major OkHttp bump, check that the new one still has every OkHttp member that `resend-java` calls (`javap -c` lists
+them), since the tests send only one kind of request.
 
 No module uses Jackson itself, but email-utils and service-utils declare it: Resend brings 2.21.6 and Dropwizard
 Metrics' `metrics-json` 2.12.7, both with `jackson-core` and `jackson-databind` advisories, and consumers get them at
