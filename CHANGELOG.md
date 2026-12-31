@@ -2,7 +2,12 @@
 
 All notable changes to Common Utils are documented in this file.
 
-## [Unreleased]
+## [6.2.0] - 2026-12-31
+
+This minor release raises vulnerable libraries that consumers inherit, among them Netty and Jackson, and fixes log
+output that some applications lost. It is binary compatible with 6.1.0: the only change to the public API is a new
+`Route.servlet` overload. An application that still logs through an SLF4J 1.7 binding has to move to a provider for
+SLF4J 2 (see Changed).
 
 ### Security
 
@@ -22,7 +27,6 @@ All notable changes to Common Utils are documented in this file.
   input). Jackson closed the 2.22 line when 2.23.0 came out, so 2.22.4 gets no fix. Resend and Dropwizard Metrics use
   none of the affected features, so this matters to a consumer that parses JSON with the Jackson it inherits. No
   public API changes.
-
 - service-utils' `ZipkinReporterService` no longer shows the collector's key in a thread name. The thread that sends the
   spans was named after the full collector URL, so a key in its query string could be read from the admin server's
   `/threaddump`, a `jstack` dump, and any log line that has the thread's name. The name now holds the same shortened URL
@@ -112,12 +116,12 @@ All notable changes to Common Utils are documented in this file.
   (it fixes GHSA-7hwq-8cqw-2vx2)
 - Build only: three npm packages that the JS and wasm test toolchains use, pinned through `yarnResolutions`. `minimatch`
   11.0.10 → 11.0.25 closes two Dependabot alerts (GHSA-p9q2-3w37-w9wr, medium), `js-yaml` 4.3.2 → 4.3.3 fixes
-  GHSA-2xrw-5p2q-h55j (high), and `ws` 8.23.0 → 8.23.4 fixes four high severity ones. GitHub's database lists none of
-  those five yet, so Dependabot reported only `minimatch`, which was taken five days after its release, inside the usual
-  7-day cooldown, so that its alerts don't hold up this release. Consumers still get the `ws` that Ktor names (see
-  Security).
+  GHSA-2xrw-5p2q-h55j (high), and `ws` 8.23.0 → 8.23.4 fixes four high severity ones. `minimatch` was taken five days
+  after its release, inside the usual 7-day cooldown, so that its alerts don't hold up this release. Consumers still get
+  the `ws` that Ktor names (see Security).
 - `gradle/actions/setup-gradle` and `gradle/actions/dependency-submission` 6.4.1 → 6.5.0, and
   `actions/upload-pages-artifact` 5.0.0 → 5.0.1 (CI)
+- Bump project version to 6.2.0
 
 ## [6.1.0] - 2026-12-20
 
