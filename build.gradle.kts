@@ -204,7 +204,7 @@ kover {
 // entry. mocha 11 asks for glob ^10 and minimatch ^9, and no release of either line is fixed,
 // so these pins cross majors; mocha uses only APIs both still export (glob's hasMagic, sync and
 // Glob, and minimatch's minimatch). minimatch is the only package that uses brace-expansion, and
-// minimatch 11 asks for the already patched ^5.0.12, so brace-expansion needs no pin: one at
+// minimatch 11 asks for the already patched 5.x, so brace-expansion needs no pin: one at
 // 2.x would hand minimatch 11 an API without the `expand` export it calls. See the "Kotlin
 // Multiplatform Notes" section of AGENTS.md for the procedure when changing these; the upgrade
 // tasks silently no-op unless the generated package.json files are deleted first.
@@ -213,8 +213,8 @@ val yarnResolutions = mapOf(
     "serialize-javascript" to "7.1.3",
     "diff" to "8.0.3",
     "js-yaml" to "4.3.3",
-    "glob" to "14.0.6",
-    "minimatch" to "11.0.25",
+    "glob" to "15.0.20",
+    "minimatch" to "11.0.31",
 )
 
 // The settings script declares ivy repositories for the Node.js/Yarn/Binaryen distributions
