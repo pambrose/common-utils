@@ -91,7 +91,8 @@ mavenDependencyPlugin = "3.11.0"
 
 # Other
 resend = "4.36.0"
-# The HTTP client Resend uses, which email-utils configures. Keep it at the version Resend brings.
+# The HTTP client Resend uses, which email-utils configures. Keep it at the version Resend brings (5.4.0 with 4.36.0) or
+# later: a direct dependency, it replaces Resend's for Maven consumers, even with an older one.
 okhttp = "5.5.1"
 # No module uses Jackson itself. Resend brings 2.21.6 (email-utils) and Dropwizard Metrics 2.12.7 (service-utils), both
 # with jackson-core and jackson-databind advisories, so those two modules declare both artifacts at this version. The
