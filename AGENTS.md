@@ -532,8 +532,10 @@ both from them, so the smoke test, which doesn't have it, checks for both.
 
 recaptcha-utils declares `kotlinx-serialization-json-io` `runtimeOnly`, though it doesn't use it, to keep it at the
 version of `kotlinx-serialization-json`: Ktor's JSON converter brings an older one, which Maven would keep, and the two
-don't work together. email-utils declares the OkHttp that Resend uses, to turn off its redirects; keep the catalog's
-`okhttp` at the version Resend brings.
+don't work together. email-utils declares the OkHttp that Resend uses, to turn off its redirects. Keep the catalog's
+`okhttp` at the version Resend brings or later: Maven gives consumers the declared version, even an older one. On a minor
+or major OkHttp bump, check that the new one still has every OkHttp member that `resend-java` calls (`javap -c` lists
+them), since the tests send only one kind of request.
 
 No module uses Jackson itself, but email-utils and service-utils declare it: Resend brings 2.21.6 and Dropwizard
 Metrics' `metrics-json` 2.12.7, both with `jackson-core` and `jackson-databind` advisories, and consumers get them at
@@ -609,7 +611,7 @@ types are typealiases to the Java ones, so there is nothing to gain from the Jav
     `glob` and `minimatch` (with `brace-expansion` and glob's other transitives) are all pin-only entries in
     `kotlin-js-store/wasm/yarn.lock` — their presence there does not mean the wasm toolchain actually pulls them
     in.
-  - A pin can cross a major version when the requested line has no fixed release, as `glob` (14.x for mocha's
+  - A pin can cross a major version when the requested line has no fixed release, as `glob` (15.x for mocha's
     ^10) and `minimatch` (11.x for its ^9) do. Check that the package asking for it uses only APIs the new major
     still exports, and since a passing `jsNodeTest` may never reach that code (Gradle hands mocha exact file
     paths), call those APIs directly against `build/js/node_modules`. A pin also covers every copy of the

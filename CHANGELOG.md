@@ -2,6 +2,22 @@
 
 All notable changes to Common Utils are documented in this file.
 
+## [Unreleased]
+
+### Dependency changes
+
+- email-utils raises the OkHttp that `resend-java` 4.36.0 brings from 5.4.0 to 5.5.1. It rejects eight compromised eMudhra
+  intermediate certificates, its hostname verifier rejects hosts that fail IP canonicalization, and timeouts apply while
+  an HTTP/1 request body is flushed ([change log](https://github.com/square/okhttp/blob/master/CHANGELOG.md)). Every OkHttp
+  member that `resend-java` calls is still there.
+- Build only: OpenTelemetry 1.69.0 → 1.69.1, which the root build script gives detekt, ktlint and the Swift export
+  worker, KSP 2.3.15 → 2.3.16, and PIT 1.30.2 → 1.31.1, which needs Java 17 to run
+- Build only: two npm packages that the JS and wasm test toolchains use, pinned through `yarnResolutions`. `glob`
+  14.0.6 → 15.0.20 closes eight Dependabot alerts, two each for GHSA-ph72-6qx5-m2gq, GHSA-c2rc-mfgr-7g6v,
+  GHSA-hp5p-9wvv-f553 and GHSA-w4g8-mp59-hhc3 (medium and low), and fixes GHSA-c239-qjhw-c3qg (low). `minimatch`
+  11.0.25 → 11.0.31 fixes GHSA-j45f-28x4-x885 (low). Both were taken two days after their release, inside the usual 7-day
+  cooldown. `lru-cache` and `minipass`, which only `glob`'s dependencies used, leave the lockfiles.
+
 ## [6.2.0] - 2026-12-31
 
 This minor release raises vulnerable libraries that consumers inherit, among them Netty and Jackson, and fixes log
