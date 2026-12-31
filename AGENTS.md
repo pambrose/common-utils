@@ -609,7 +609,7 @@ types are typealiases to the Java ones, so there is nothing to gain from the Jav
     `glob` and `minimatch` (with `brace-expansion` and glob's other transitives) are all pin-only entries in
     `kotlin-js-store/wasm/yarn.lock` — their presence there does not mean the wasm toolchain actually pulls them
     in.
-  - A pin can cross a major version when the requested line has no fixed release, as `glob` (14.x for mocha's
+  - A pin can cross a major version when the requested line has no fixed release, as `glob` (15.x for mocha's
     ^10) and `minimatch` (11.x for its ^9) do. Check that the package asking for it uses only APIs the new major
     still exports, and since a passing `jsNodeTest` may never reach that code (Gradle hands mocha exact file
     paths), call those APIs directly against `build/js/node_modules`. A pin also covers every copy of the
