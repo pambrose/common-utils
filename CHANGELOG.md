@@ -17,6 +17,7 @@ All notable changes to Common Utils are documented in this file.
   GHSA-hp5p-9wvv-f553 and GHSA-w4g8-mp59-hhc3 (medium and low), and fixes GHSA-c239-qjhw-c3qg (low). `minimatch`
   11.0.25 → 11.0.31 fixes GHSA-j45f-28x4-x885 (low). Both were taken two days after their release, inside the usual 7-day
   cooldown. `lru-cache` and `minipass`, which only `glob`'s dependencies used, leave the lockfiles.
+- `codecov/codecov-action` 7.1.1 → 7.2.0 (CI)
 
 ## [6.2.0] - 2026-12-31
 
