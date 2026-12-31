@@ -5,6 +5,72 @@ Release details are sourced from [GitHub Releases](https://github.com/pambrose/c
 
 ---
 
+## v6.2.0 — 2026-12-31
+
+A minor release that raises vulnerable libraries consumers inherit, among them Netty and Jackson, and fixes log output
+that some applications lost. It is binary compatible with 6.1.0: the only change to the public API is a new
+`Route.servlet` overload. **If your application still logs through an SLF4J 1.7 binding, read the first behavior change
+before upgrading.**
+
+### Behavior changes
+
+- **SLF4J 1.7 bindings stop working**: every module that logs, and dropwizard-utils, now brings `slf4j-api` 2.0.20,
+  which ignores a binding made for 1.7. An application that logs through Logback 1.2, `slf4j-simple` 1.7 or
+  `log4j-slf4j-impl`, and has no other library that asks for SLF4J 2, loses all of its log output, with an "SLF4J(W)"
+  warning on stderr. Move to a provider for SLF4J 2, such as Logback 1.5 or `log4j-slf4j2-impl`, or hold
+  `org.slf4j:slf4j-api` at 1.7.36 in your build.
+- **`ResendService.sendEmail` doesn't follow redirects**: it throws a `ResendException` for one instead. Resend sends
+  none, but a gateway in front of it can, and the page it led to then stood in for Resend's reply.
+
+### Security
+
+- **Netty 4.2.22.Final** (grpc-utils): grpc 1.86.0 brings 4.2.17.Final, which 37 advisories in Netty's own repository
+  cover, one critical and 15 high. GitHub's advisory database has none of them, so Dependabot doesn't report them. If
+  you use grpc-utils, upgrade.
+- **Jackson 2.23.1** (email-utils and service-utils): fixes four medium severity advisories in 2.22.4. They matter to
+  an application that parses JSON with the Jackson it inherits.
+- **Guava 33.8.0-jre** (grpc-utils), in place of the 33.7.2-android that grpc brings, fixes a low severity advisory.
+- **Zipkin collector key**: `ZipkinReporterService` named its sender thread after the full collector URL, so a key in
+  the query string showed in the admin server's `/threaddump`, in `jstack` output and in log lines with the thread's
+  name. It no longer does. If your collector URL has a key and you have shared or stored thread dumps, consider
+  replacing the key.
+- **`ws` on Node.js**: Ktor 3.6.3 brings `ws` 8.20.1, which six high severity advisories cover, and a library can't raise
+  it. An application that opens WebSockets on Node.js should, as the
+  [ktor-client-utils README](https://github.com/pambrose/common-utils/blob/master/ktor-client-utils/README.md) shows.
+
+### Highlights
+
+- **Logging works without extra dependencies**: redis-utils' consumers could get Jedis' SLF4J 1.7.36, which finds no
+  current logging provider and discards every line, and in an application with no SLF4J of its own, the first call that
+  logged failed with `NoClassDefFoundError`. Seeing the logs still takes a provider, such as Logback.
+- **Fixes for Maven builds**: with dropwizard-utils, Maven could give an application SLF4J 1.7.36 for all of its logging,
+  and with recaptcha-utils, mismatched kotlinx.serialization versions that make Ktor's `jsonIo()` fail in the
+  application's own code. reCAPTCHA verification wasn't affected.
+- **Health checks**: a check whose `details` hold an `Optional` no longer breaks the whole `/healthcheck` response.
+- **`sendEmail` and unreadable replies**: a 2xx reply that can't be read logs a warning instead of throwing a
+  `NullPointerException`, so a caller that retries doesn't send the email twice.
+- **Zipkin shutdown**: a service with Zipkin enabled stops at once when no span was reported, instead of waiting a
+  second.
+- **`Route.servlet` context attributes**: the new `contextAttributes` parameter configures servlets that read their
+  settings from the `ServletContext`, such as Dropwizard's `MetricsServlet()`.
+- **Release checks**: `make advisories` checks every library that ships against GitHub's advisory database and each
+  project's own advisories, and the smoke test runs each module alone on the classpaths that Gradle and Maven give it.
+
+### Dependency bumps
+
+- `resend-java` 4.35.0 → 4.36.0 (email-utils, `api`)
+- Netty 4.2.17.Final → 4.2.22.Final and Guava 33.7.2-android → 33.8.0-jre (grpc-utils)
+- Jackson 2.22.4 → 2.23.1 (email-utils and service-utils, runtime)
+- `slf4j-api` 2.0.20 (new, runtime, in the modules that log and dropwizard-utils)
+- `kotlinx-serialization-json-io` 1.13.0 (new, recaptcha-utils, runtime), `jackson-datatype-jdk8` 2.23.1 (new,
+  service-utils) and `okhttp` 5.4.0 (now declared by email-utils, at the version `resend-java` brings)
+- Build only: OpenTelemetry 1.68.0 → 1.69.0, `at.yawk.lz4:lz4-java` 1.15.0 → 1.17.1, and the npm packages `minimatch`
+  11.0.10 → 11.0.25, `js-yaml` 4.3.2 → 4.3.3 and `ws` 8.23.0 → 8.23.4
+
+**Full Changelog**: https://github.com/pambrose/common-utils/compare/6.1.0...6.2.0
+
+---
+
 ## v6.1.0 — 2026-12-20
 
 A minor release that publishes the multiplatform modules for JVM and JS only, and updates libraries that consumers
